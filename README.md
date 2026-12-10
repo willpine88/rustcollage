@@ -1,0 +1,34 @@
+# Collage Studio
+
+A Vietnamese-language, browser-only editor for mixing photos and videos. Use **Ảnh mẫu** or **Video mẫu** to try it without uploading a file. Tap an empty tile to add local media; select a filled tile to crop it, change its filter, or replace it.
+
+## Recommendation and research
+
+| Option | Finding |
+| --- | --- |
+| [Pic Stitch](https://apps.apple.com/us/app/pic-stitch-collage-editor/id454768104) | The iPhone/iPad app combines photos and video, offers hundreds of layouts, story-friendly ratios, filters, borders, and crop controls. Its layout → fill → adjust → export flow is a good reference. This first release prioritizes that core flow over template volume, in-app purchases, and social integrations. |
+| [Native Shell (nsh.dev)](https://nsh.dev/) | A Rust-first framework that uses TSX to target native UI on iOS, Android, desktop, and the web. A candidate for a native follow-up, but unnecessary for the trial: we do not need a native toolchain or store install to try the editor, and browser-native export APIs already cover the initial scope. |
+| [Vite static deployment](https://vite.dev/guide/static-deploy) and [Vercel](https://vercel.com/docs/frameworks/frontend/vite) / [Cloudflare Pages](https://www.cloudflare.com/products/pages/) | A static React app is directly shareable by URL and portable across hosts. Recommend a Devin App for the immediate handoff if available; otherwise use a managed static host with organizational access. No media storage or API is required. |
+
+## Architecture
+
+- Vite builds a React and TypeScript frontend to `dist/`. All state is session-local; uploads are never sent to a server. The app includes a web manifest and icons, but no service worker.
+- `src/geometry.ts` defines normalized layout rectangles and crop calculations shared by the DOM preview and the export compositor. Browser object URLs point to imported files.
+- `src/export.ts` draws the design onto Canvas 2D. Still collages export as PNG at up to 2160 pixels on the long edge. Video uses `canvas.captureStream()` and `MediaRecorder` at up to 1080 pixels, preferring MP4 when the browser supports it, otherwise WebM. The longest clip determines duration (up to 30 seconds); shorter clips loop, and the first clip supplies audio when Web Audio is available. Keep the tab in the foreground during video export. Media decode, canvas filter, and codec support vary by browser.
+
+## Run locally
+
+Requires Node 24 LTS (Node 22.12+ also supported).
+
+```sh
+npm ci
+npm test
+npm run build
+npm start
+```
+
+Open <http://localhost:4173>. On a static host publish `dist/` after running `npm run build`.
+
+## Demo media
+
+Bundled images are from [Unsplash](https://unsplash.com/license): [Yosemite](https://images.unsplash.com/photo-1472396961693-142e6e269027), [desert](https://images.unsplash.com/photo-1509316785289-025f5b846b35), [ocean](https://images.unsplash.com/photo-1473116763249-2faaef81ccda), and [mountains](https://images.unsplash.com/photo-1486870591958-9b9d0d1dda99). The sample video animates the ocean photo with an original synthesized tone.

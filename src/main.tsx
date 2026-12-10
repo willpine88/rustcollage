@@ -1,0 +1,300 @@
+import { StrictMode, useEffect, useRef, useState } from 'react'
+import type { CSSProperties, PointerEvent, ReactNode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { cellRect, clampPan, coverFit, layouts, ratios } from './geometry'
+import type { Rect } from './geometry'
+import { exportCollage, filters, mediaSize } from './export'
+import type { Tile } from './export'
+import './style.css'
+
+const paths = {
+  grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  plus: 'M12 5v14M5 12h14',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
+  photo: 'M3 4h18v16H3z M3 16l6-6 5 5 3-3 4 4 M15 8h.01',
+  video: 'M4 5h16v14H4z M10 9l5 3-5 3z',
+  style: 'm4 17 12-12 3 3L7 20H4z M12 9l3 3 M5 5v4 M3 7h4 M19 14v5 M16.5 16.5h5',
+  media: 'M4 6h16v13H4z M8 3h8 M8 15l3-3 2 2 2-2 3 3',
+  arrow: 'M6 18 18 6M8 6h10v10',
+  shield: 'm12 3 7 3v5c0 5-4 8-7 10-3-2-7-5-7-10V6z m-3 8 2 2 4-4',
+  cursor: 'm5 3 14 9-7 1-3 7z',
+}
+
+function Icon({ name, size = 18 }: { name: keyof typeof paths; size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>
+}
+
+const initialTile = (kind: Tile['kind'], url: string, name: string): Tile => ({ kind, url, name, zoom: 1, x: 0, y: 0, filter: 0 })
+const sampleNames = ['Thung lũng Yosemite', 'Nắng sa mạc', 'Hoàng hôn bên biển', 'Vùng núi tuyết']
+const colors = ['#fffcf5', '#202921', '#dee6cd', '#ead5bd', '#d4dce9', '#e9d2d5']
+const zoomWithin = (value: number) => Math.min(4, Math.max(1, value))
+const tabs = [{ id: 'layout', name: 'Bố cục', icon: 'grid' }, { id: 'style', name: 'Thiết kế', icon: 'style' }, { id: 'media', name: 'Chỉnh ô', icon: 'media' }] as const
+
+function Field({ name, setting, children }: { name: string; setting?: ReactNode; children: ReactNode }) {
+  return <div className="field"><div className="field-title">{name}{setting && <span>{setting}</span>}</div>{children}</div>
+}
+
+function Range({ label, value, min, max, step = 1, onChange }: { label: string; value: number; min: number; max: number; step?: number; onChange: (n: number) => void }) {
+  return <input type="range" aria-label={label} value={value} min={min} max={max} step={step} onChange={e => onChange(+e.target.value)} />
+}
+
+function LayoutGlyph({ cells }: { cells: Rect[] }) {
+  return <svg viewBox="0 0 42 34" aria-hidden="true">{cells.map((cell, i) => {
+    const rect = cellRect(cell, 42, 34, 2.5)
+    return <rect key={i} x={rect.x} y={rect.y} width={rect.w} height={rect.h} rx="1.7" fill="currentColor" />
+  })}</svg>
+}
+
+type Point = { x: number; y: number }
+type Gesture = { points: Map<number, Point>; base: Tile; center: Point; span: number; moved: boolean }
+
+function centerAndSpan(points: Map<number, Point>) {
+  const [a, b] = [...points.values()]
+  return b ? { center: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, span: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)) } : { center: a, span: 0 }
+}
+
+function Cell({ tile, bounds, radius, selected, index, onSelect, onAdd, onEdit }: {
+  tile?: Tile; bounds: Rect; radius: number; selected: boolean; index: number
+  onSelect: () => void; onAdd: () => void; onEdit: (change: Partial<Tile>) => void
+}) {
+  const [source, setSource] = useState({ url: '', w: 0, h: 0 })
+  const [badUrl, setBadUrl] = useState('')
+  const node = useRef<HTMLDivElement>(null)
+  const gesture = useRef<Gesture | null>(null)
+  const skipClick = useRef(false)
+  const style = { left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, borderRadius: radius }
+  const fit = tile && source.url === tile.url && source.w && source.h
+    ? coverFit(source.w, source.h, bounds.w, bounds.h, tile.zoom, tile.x, tile.y) : undefined
+  const crop = fit ? { left: fit.x, top: fit.y, width: fit.w, height: fit.h, filter: filters[tile!.filter].value } : { opacity: 0 }
+
+  useEffect(() => {
+    const target = node.current
+    if (!target) return
+    function wheel(event: WheelEvent) {
+      if (!tile || !selected) return
+      event.preventDefault()
+      onEdit({ zoom: zoomWithin(tile.zoom - Math.sign(event.deltaY) * .12) })
+    }
+    target.addEventListener('wheel', wheel, { passive: false })
+    return () => target.removeEventListener('wheel', wheel)
+  }, [tile, selected, onEdit])
+
+  function begin(event: PointerEvent<HTMLDivElement>) {
+    if (!tile || event.button !== 0) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const g = gesture.current ?? { points: new Map(), base: tile, center: { x: 0, y: 0 }, span: 0, moved: false }
+    if (!gesture.current) skipClick.current = false
+    g.points.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    Object.assign(g, centerAndSpan(g.points), { base: tile })
+    if (g.points.size > 1) g.moved = true
+    gesture.current = g
+  }
+
+  function move(event: PointerEvent<HTMLDivElement>) {
+    const g = gesture.current
+    if (!g?.points.has(event.pointerId) || !fit) return
+    g.points.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    const { center, span } = centerAndSpan(g.points)
+    const dx = center.x - g.center.x, dy = center.y - g.center.y
+    if (!g.moved && Math.hypot(dx, dy) < 3) return
+    if (!g.moved) onSelect()
+    g.moved = true
+    const zoom = zoomWithin(g.span ? g.base.zoom * span / g.span : g.base.zoom)
+    const frame = coverFit(source.w, source.h, bounds.w, bounds.h, zoom, 0, 0)
+    const mx = (frame.w - bounds.w) / 2, my = (frame.h - bounds.h) / 2
+    onEdit({ zoom, x: mx > 0 ? clampPan(g.base.x + dx / mx) : g.base.x, y: my > 0 ? clampPan(g.base.y + dy / my) : g.base.y })
+  }
+
+  function end(event: PointerEvent<HTMLDivElement>) {
+    const g = gesture.current
+    if (!g?.points.delete(event.pointerId)) return
+    if (g.points.size) Object.assign(g, centerAndSpan(g.points), { base: tile })
+    else {
+      skipClick.current = g.moved
+      gesture.current = null
+    }
+  }
+
+  if (!tile) return <button type="button" className="cell empty" style={style} onClick={onAdd} aria-label={`Thêm ảnh hoặc video vào ô ${index + 1}`}>
+    <span className="add-icon"><Icon name="plus" size={20} /></span><span>Thêm tệp</span><small>{String(index + 1).padStart(2, '0')}</small>
+  </button>
+
+  const label = `Ô ${index + 1}: ${tile.name}`
+  return <div ref={node} role="button" tabIndex={0} aria-label={label} aria-pressed={selected} className={`cell filled ${selected ? 'selected' : ''}`} style={style}
+    onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
+    onClick={() => { if (!skipClick.current) onSelect(); skipClick.current = false }}
+    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect() } }}>
+    {tile.kind === 'video'
+      ? <video key={tile.url} src={tile.url} style={crop} muted loop autoPlay playsInline onLoadedMetadata={e => setSource({ url: tile.url, ...mediaSize(e.currentTarget) })} onError={() => setBadUrl(tile.url)} />
+      : <img key={tile.url} src={tile.url} style={crop} alt="" draggable={false} onLoad={e => setSource({ url: tile.url, ...mediaSize(e.currentTarget) })} onError={() => setBadUrl(tile.url)} />}
+    {tile.kind === 'video' && <span className="video-tag"><Icon name="video" size={13} /> VIDEO</span>}
+    {badUrl === tile.url && <span className="bad-media">Không đọc được tệp</span>}
+  </div>
+}
+
+function App() {
+  const [layout, setLayout] = useState(2)
+  const [ratio, setRatio] = useState(0)
+  const [tab, setTab] = useState<typeof tabs[number]['id']>('layout')
+  const [tiles, setTiles] = useState<(Tile | undefined)[]>([])
+  const [selected, setSelected] = useState<number | null>(null)
+  const [gap, setGap] = useState(2)
+  const [radius, setRadius] = useState(1.8)
+  const [color, setColor] = useState(colors[0])
+  const [caption, setCaption] = useState('')
+  const [captionColor, setCaptionColor] = useState('#ffffff')
+  const [captionSize, setCaptionSize] = useState(8)
+  const [working, setWorking] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const [status, setStatus] = useState('')
+  const [failed, setFailed] = useState(false)
+  const [size, setSize] = useState({ w: 0, h: 0 })
+  const board = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const target = useRef(0)
+  const objectUrls = useRef(new Set<string>())
+  const cells = layouts[layout].cells
+  const aspect = ratios[ratio]
+  const visible = tiles.slice(0, cells.length)
+  const populated = visible.filter(Boolean).length
+  const hasVideo = visible.some(tile => tile?.kind === 'video')
+  const active = selected === null ? undefined : visible[selected]
+  const scale = Math.min(size.w, size.h) / 100
+
+  useEffect(() => {
+    if (!board.current) return
+    const observer = new ResizeObserver(([entry]) => setSize({ w: entry.contentRect.width, h: entry.contentRect.height }))
+    observer.observe(board.current)
+    return () => observer.disconnect()
+  }, [])
+
+  function setTile(index: number, next?: Tile) {
+    const prevUrl = tiles[index]?.url
+    if (prevUrl && prevUrl !== next?.url && objectUrls.current.delete(prevUrl)) URL.revokeObjectURL(prevUrl)
+    setTiles(current => Object.assign([...current], { [index]: next }))
+  }
+
+  function editTile(index: number, change: Partial<Tile>) {
+    setTiles(current => {
+      const tile = current[index]
+      return tile ? Object.assign([...current], { [index]: { ...tile, ...change } }) : current
+    })
+  }
+
+  function filePicker(index: number) {
+    target.current = index
+    input.current?.click()
+  }
+
+  function importFile(file?: File) {
+    if (!file) return
+    const kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : undefined
+    if (!kind) { setFailed(true); setStatus('Hãy chọn một tệp ảnh hoặc video.'); return }
+    const url = URL.createObjectURL(file)
+    objectUrls.current.add(url)
+    setTile(target.current, initialTile(kind, url, file.name))
+    selectTile(target.current)
+    setStatus('')
+  }
+
+  function selectTile(index: number) {
+    setSelected(index)
+    setTab('media')
+  }
+
+  function demo(video: boolean) {
+    objectUrls.current.forEach(url => URL.revokeObjectURL(url))
+    objectUrls.current.clear()
+    setTiles(cells.map((_, i) => video && i === cells.length - 1
+      ? initialTile('video', '/samples/motion.mp4', 'Bờ biển chuyển động')
+      : initialTile('image', `/samples/scene-${i % sampleNames.length + 1}.jpg`, sampleNames[i % sampleNames.length])))
+    setSelected(null)
+    setTab('layout')
+    setStatus('')
+  }
+
+  async function download() {
+    setWorking(true)
+    setProgress(0)
+    setFailed(false)
+    setStatus('')
+    try {
+      const { blob, extension } = await exportCollage({ cells, tiles: visible, w: aspect.w, h: aspect.h, gap, radius, color, caption, captionColor, captionSize }, setProgress)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `collage-studio-${Date.now()}.${extension}`
+      document.body.append(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000)
+      setStatus(`Đã xuất ${extension.toUpperCase()}. Kiểm tra mục tải xuống.`)
+    } catch (error) {
+      setFailed(true)
+      setStatus(error instanceof Error ? error.message : 'Không xuất được collage.')
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  return <>
+    <header className="top"><div className="top-inner">
+      <div className="brand"><span className="brand-mark"><Icon name="grid" size={19} /></span>Collage<span className="brand-light">Studio</span></div>
+      <span className="privacy"><Icon name="shield" size={16} /> Tệp chỉ nằm trên thiết bị</span>
+      <button type="button" className="export" disabled={!populated || working} onClick={() => void download()}><Icon name="download" size={17} /> {working ? `Đang xuất ${Math.round(progress * 100)}%` : 'Xuất collage'}</button>
+    </div></header>
+    <main className="workspace">
+      <section className="intro">
+        <div><p className="kicker"><span /> XƯỞNG SÁNG TẠO</p><h1>Ghép ảnh &amp; video<span>.</span></h1><p className="intro-copy">Đặt những khoảnh khắc yêu thích vào cùng một khung hình.</p></div>
+        <div className="demos"><span>THỬ NGAY</span><button type="button" disabled={working} onClick={() => demo(false)}><Icon name="photo" size={16} /> Ảnh mẫu</button><button type="button" disabled={working} onClick={() => demo(true)}><Icon name="video" size={16} /> Video mẫu</button></div>
+      </section>
+      {(status || working) && <div className={`status ${failed ? 'error' : ''}`} role="status">{working ? <><progress max={1} value={progress} /> Hãy giữ thẻ này mở trong khi xuất.</> : status}</div>}
+      <div className="studio" inert={working}>
+        <section className="preview panel" aria-label="Bản xem trước">
+          <div className="panel-bar"><div><span className="live-dot" /> Bản xem trước</div><span className="ratio-tag">{aspect.name}</span></div>
+          <div className="stage">
+            <div ref={board} className="board" aria-label="Khung collage" style={{ aspectRatio: `${aspect.w} / ${aspect.h}`, '--ratio': aspect.w / aspect.h, backgroundColor: color } as CSSProperties}>
+              {size.w > 0 && cells.map((cell, i) => <Cell key={i} tile={tiles[i]} bounds={cellRect(cell, size.w, size.h, gap * scale)} radius={radius * scale} selected={selected === i} index={i}
+                onAdd={() => filePicker(i)} onSelect={() => selectTile(i)} onEdit={change => editTile(i, change)} />)}
+              {caption && <div className="caption" style={{ color: captionColor, fontSize: captionSize * scale, bottom: 5 * scale }}>{caption}</div>}
+            </div>
+          </div>
+          <div className="panel-foot"><span><Icon name="cursor" size={15} /> Chạm để thêm tệp · Kéo để căn khung</span><span>{populated}/{cells.length} ô đã dùng</span></div>
+        </section>
+        <section className="editor panel" aria-label="Công cụ chỉnh sửa">
+          <div className="tabs" aria-label="Công cụ">{tabs.map(item => <button key={item.id} type="button" aria-pressed={tab === item.id} onClick={() => setTab(item.id)}><Icon name={item.icon} size={17} />{item.name}</button>)}</div>
+          <div className="editor-content">
+            {tab === 'layout' && <>
+              <Field name="Tỷ lệ khung hình"><div className="ratios">{ratios.map((item, i) => <button key={item.name} type="button" aria-pressed={ratio === i} onClick={() => setRatio(i)}>{item.name}</button>)}</div></Field>
+              <Field name="Mẫu bố cục" setting={`${cells.length} ô`}>
+                <div className="layouts">{layouts.map((item, i) => <button key={item.name} type="button" title={item.name} aria-label={item.name} aria-pressed={layout === i} onClick={() => {
+                  setLayout(i)
+                  if (selected !== null && selected >= item.cells.length) setSelected(null)
+                }}><LayoutGlyph cells={item.cells} /></button>)}</div>
+                <p className="muted selection-label">{layouts[layout].name}</p>
+              </Field>
+            </>}
+            {tab === 'style' && <>
+              <Field name="Khoảng viền" setting={`${gap}%`}><Range label="Khoảng viền" value={gap} min={0} max={7} step={.2} onChange={setGap} /></Field>
+              <Field name="Bo góc" setting={`${radius}%`}><Range label="Bo góc" value={radius} min={0} max={10} step={.2} onChange={setRadius} /></Field>
+              <Field name="Màu nền"><div className="swatches">{colors.map((hex, i) => <button key={hex} type="button" style={{ backgroundColor: hex }} aria-label={`Màu nền ${i + 1}`} aria-pressed={color === hex} onClick={() => setColor(hex)} />)}<input type="color" aria-label="Màu nền tùy chỉnh" value={color} onChange={e => setColor(e.target.value)} /></div></Field>
+              <Field name="Chú thích"><input className="caption-input" aria-label="Chú thích" placeholder="Viết một dòng chú thích…" maxLength={60} value={caption} onChange={e => setCaption(e.target.value)} /></Field>
+              {caption && <div className="caption-controls"><Range label="Cỡ chữ" value={captionSize} min={4} max={14} onChange={setCaptionSize} /><input type="color" aria-label="Màu chữ" value={captionColor} onChange={e => setCaptionColor(e.target.value)} /></div>}
+            </>}
+            {tab === 'media' && (active && selected !== null ? <>
+              <Field name={`Ô ${selected + 1}`} setting={active.kind === 'video' ? 'Video' : 'Ảnh'}><p className="filename">{active.name}</p></Field>
+              <Field name="Thu phóng" setting={`${Math.round(active.zoom * 100)}%`}><Range label="Thu phóng" value={active.zoom} min={1} max={4} step={.01} onChange={zoom => editTile(selected, { zoom })} /><p className="muted">Kéo để dịch chuyển, cuộn hoặc chụm hai ngón để thu phóng.</p></Field>
+              <Field name="Bộ lọc"><div className="filters">{filters.map((filter, i) => <button type="button" key={filter.name} aria-pressed={active.filter === i} onClick={() => editTile(selected, { filter: i })}>{filter.name}</button>)}</div></Field>
+              <div className="media-actions"><button type="button" onClick={() => filePicker(selected)}>Thay tệp</button><button type="button" onClick={() => { setTile(selected); setSelected(null) }}>Xóa tệp</button></div>
+            </> : <div className="media-empty"><Icon name="media" size={26} /><p>Chọn một ô có ảnh hoặc video để chỉnh sửa.</p></div>)}
+          </div>
+          <div className="editor-foot"><span>ĐỊNH DẠNG ĐẦU RA</span><strong>{hasVideo ? 'Video · MP4 / WebM' : 'Ảnh · PNG'}</strong></div>
+        </section>
+      </div>
+      <footer><span>COLLAGE STUDIO <span className="footer-dot">·</span> XƯỞNG GHÉP ẢNH &amp; VIDEO</span><a href="https://app.devin.ai/sessions/b69756d9fbb44613ad7db76967c9297a" target="_blank" rel="noreferrer">Yêu cầu thay đổi <Icon name="arrow" size={13} /></a></footer>
+      <input hidden type="file" ref={input} accept="image/*,video/*" onChange={e => { importFile(e.target.files?.[0]); e.target.value = '' }} />
+    </main>
+  </>
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

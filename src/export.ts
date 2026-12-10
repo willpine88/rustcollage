@@ -1,5 +1,6 @@
-import { cellRect, coverFit, exportSize } from './geometry'
+import { cellRect, coverFit, exportSize, quarterTurn } from './geometry'
 import type { Rect } from './geometry'
+import { paintCaption } from './caption'
 import { abortable, createMedia, loadMedia, mediaSize, releaseMedia } from './media'
 import type { MediaKind } from './media'
 
@@ -12,7 +13,7 @@ export const filters = [
   { name: 'Rực rỡ', value: 'saturate(1.65) contrast(1.1)' },
 ]
 
-export type Tile = { kind: MediaKind; url: string; name: string; zoom: number; x: number; y: number; filter: number }
+export type Tile = { kind: MediaKind; url: string; name: string; zoom: number; x: number; y: number; filter: number; rotation: number; flipped: boolean }
 type Design = { cells: Rect[]; tiles: (Tile | undefined)[]; w: number; h: number; gap: number; radius: number; color: string; caption: string; captionColor: string; captionSize: number }
 
 export function selectVideoFormat(isSupported: (mime: string) => boolean, audio: boolean) {
@@ -43,6 +44,16 @@ async function audioTracks(audio: AudioContext, clips: { video: HTMLVideoElement
   const mix = audio.createGain()
   mix.gain.value = 1 / valid.length
   mix.connect(destination)
+  const silent = audio.createConstantSource()
+  silent.offset.value = 0
+  silent.connect(destination)
+  silent.start()
+  const readyAt = audio.currentTime + .12
+  const readySignal = AbortSignal.any([signal, AbortSignal.timeout(4000)])
+  while (audio.currentTime < readyAt) {
+    readySignal.throwIfAborted()
+    await new Promise(resolve => setTimeout(resolve, 25))
+  }
   return {
     stream: destination.stream,
     start(length: number) {
@@ -57,6 +68,30 @@ async function audioTracks(audio: AudioContext, clips: { video: HTMLVideoElement
       }
     },
   }
+}
+
+async function startClips(videos: HTMLVideoElement[], signal: AbortSignal) {
+  for (const video of videos) video.loop = true
+  await abortable(Promise.all(videos.map(video => video.play())), signal)
+  while (videos.some(video => video.currentTime < Math.min(.05, video.duration / 3))) {
+    signal.throwIfAborted()
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  await Promise.all(videos.map(video => new Promise<void>((resolve, reject) => {
+    function clear() {
+      video.removeEventListener('seeked', ready)
+      video.removeEventListener('error', failed)
+      signal.removeEventListener('abort', abort)
+    }
+    function ready() { clear(); resolve() }
+    function failed() { clear(); reject(new Error('Không thể tua video để xuất.')) }
+    function abort() { clear(); reject(signal.reason) }
+    if (signal.aborted) { abort(); return }
+    video.addEventListener('seeked', ready)
+    video.addEventListener('error', failed)
+    signal.addEventListener('abort', abort, { once: true })
+    video.currentTime = 0
+  })))
 }
 
 export async function exportCollage(design: Design, progress: (value: number) => void, cancel: AbortSignal) {
@@ -79,6 +114,8 @@ export async function exportCollage(design: Design, progress: (value: number) =>
   }
   const output = createCanvas()
   const layer = clips.length ? createCanvas() : output
+  const overlay = design.caption.trim() && clips.length ? createCanvas() : undefined
+  if (overlay) paintCaption(overlay.ctx, design.caption, design.captionColor, design.captionSize, w, h)
   layer.ctx.fillStyle = design.color
   layer.ctx.fillRect(0, 0, w, h)
 
@@ -90,28 +127,24 @@ export async function exportCollage(design: Design, progress: (value: number) =>
       const size = mediaSize(source)
       if (!size.w || !size.h || (source instanceof HTMLVideoElement && (source.seeking || source.readyState < 2))) return
       const bounds = cellRect(cell, w, h, design.gap * scale)
-      const fit = coverFit(size.w, size.h, bounds.w, bounds.h, tile.zoom, tile.x, tile.y)
+      const turned = quarterTurn(tile.rotation)
+      const fit = coverFit(turned ? size.h : size.w, turned ? size.w : size.h, bounds.w, bounds.h, tile.zoom, tile.x, tile.y)
       ctx.save()
       ctx.beginPath()
       ctx.roundRect(bounds.x, bounds.y, bounds.w, bounds.h, design.radius * scale)
       ctx.clip()
       ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h)
       ctx.filter = filters[tile.filter].value
-      ctx.drawImage(source, bounds.x + fit.x, bounds.y + fit.y, fit.w, fit.h)
+      ctx.translate(bounds.x + fit.x + fit.w / 2, bounds.y + fit.y + fit.h / 2)
+      ctx.scale(tile.flipped ? -1 : 1, 1)
+      ctx.rotate(tile.rotation * Math.PI / 180)
+      const dw = turned ? fit.h : fit.w, dh = turned ? fit.w : fit.h
+      ctx.drawImage(source, -dw / 2, -dh / 2, dw, dh)
       ctx.restore()
     })
     if (layer !== output) output.ctx.drawImage(layer.canvas, 0, 0)
-    if (design.caption) {
-      const ctx = output.ctx
-      ctx.font = `800 ${design.captionSize * scale}px system-ui, sans-serif`
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'bottom'
-      ctx.shadowColor = 'rgba(0,0,0,.8)'
-      ctx.shadowBlur = 1.6 * scale
-      ctx.fillStyle = design.captionColor
-      ctx.fillText(design.caption, w / 2, h - 5 * scale, w * .9)
-      ctx.shadowBlur = 0
-    }
+    if (overlay) output.ctx.drawImage(overlay.canvas, 0, 0)
+    else if (design.caption) paintCaption(output.ctx, design.caption, design.captionColor, design.captionSize, w, h)
   }
 
   let stream: MediaStream | undefined
@@ -123,7 +156,7 @@ export async function exportCollage(design: Design, progress: (value: number) =>
     let resume: Promise<void> | undefined
     if (clips.length && window.AudioContext) {
       try {
-        audio = new AudioContext()
+        audio = new AudioContext({ sampleRate: 48000 })
         resume = audio.resume().catch(() => {})
       } catch { /* Export remains available without audio. */ }
     }
@@ -154,11 +187,11 @@ export async function exportCollage(design: Design, progress: (value: number) =>
     })
     void finished.catch(() => {})
     const playbackReady = AbortSignal.any([signal, AbortSignal.timeout(8000)])
-    for (const { video } of clips) video.loop = true
-    await abortable(Promise.all(clips.map(({ video }) => video.play())), playbackReady)
+    await startClips(clips.map(({ video }) => video), playbackReady)
     signal.throwIfAborted()
-    mix?.start(duration)
+    draw()
     activeRecorder.start(300)
+    mix?.start(duration)
     const started = performance.now()
     const rendering = new Promise<void>((resolve, reject) => {
       function tick(now: number) {

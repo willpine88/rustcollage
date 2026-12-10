@@ -35,6 +35,7 @@ export function cellRect(cell: Rect, width: number, height: number, gap: number)
 }
 
 export const clampPan = (n: number) => Math.max(-1, Math.min(1, n))
+export const quarterTurn = (rotation: number) => rotation % 180 !== 0
 
 export function coverFit(sourceW: number, sourceH: number, w: number, h: number, zoom: number, panX: number, panY: number): Rect {
   const scale = Math.max(w / sourceW, h / sourceH) * zoom

@@ -1,6 +1,6 @@
 # Collage Studio
 
-A Vietnamese-language, browser-only editor for mixing photos and videos. Use **Ảnh mẫu** or **Video mẫu** to try it without uploading a file. Tap an empty tile to add local media; select a filled tile to crop it, change its filter, or replace it.
+A Vietnamese-language, browser-only editor for mixing photos and videos. Use **Ảnh mẫu** or **Video mẫu** to try it without uploading a file. Tap an empty tile to add local media or use **Thêm nhiều** to fill empty tiles together. Select a filled tile to crop, rotate, flip, swap, filter, or replace it.
 
 ## Recommendation and research
 
@@ -13,8 +13,8 @@ A Vietnamese-language, browser-only editor for mixing photos and videos. Use **�
 ## Architecture
 
 - Vite builds a React and TypeScript frontend to `dist/`. All state is session-local; uploads are never sent to a server. The app includes a web manifest and icons, but no service worker.
-- `src/geometry.ts` defines normalized layout rectangles and crop calculations shared by the DOM preview and the export compositor. Browser object URLs point to imported files.
-- `src/export.ts` draws the design onto Canvas 2D. Still collages export as PNG at up to 2160 pixels on the long edge. Video uses `canvas.captureStream()` and `MediaRecorder` at up to 1080 pixels, preferring MP4 when the browser supports it, otherwise WebM. The longest clip determines duration (up to 30 seconds); shorter clips loop, and the first clip supplies audio when Web Audio is available. Keep the tab in the foreground during video export. Media decode, canvas filter, and codec support vary by browser.
+- `src/geometry.ts` defines normalized layout rectangles and crop calculations shared by the DOM preview and the export compositor. `src/caption.ts` draws the same wrapped caption in preview and export. Browser object URLs point to local files that are validated before insertion.
+- `src/export.ts` composites to Canvas 2D. PNG and video preserve the requested aspect ratio; the long edge is up to 2160 or 1080 pixels, respectively. Video uses `canvas.captureStream()` and `MediaRecorder`, preferring H.264/AAC in MP4 when available and falling back to WebM. The longest clip determines duration (up to 30 seconds); shorter clips loop and supported audio tracks are mixed. Keep the tab in the foreground during video export; it can be canceled. Media decode, canvas filter, and codec support vary by browser.
 
 ## Run locally
 

@@ -23,6 +23,12 @@ export const ratios = [
   { name: '9:16', w: 9, h: 16 }, { name: '16:9', w: 16, h: 9 },
 ]
 
+export function exportSize(w: number, h: number, video: boolean) {
+  const unit = video ? 2 : 1
+  const multiplier = Math.floor((video ? 1080 : 2160) / Math.max(w, h) / unit) * unit
+  return { w: w * multiplier, h: h * multiplier }
+}
+
 export function cellRect(cell: Rect, width: number, height: number, gap: number): Rect {
   const innerW = width - gap, innerH = height - gap
   return box(cell.x * innerW + gap, cell.y * innerH + gap, cell.w * innerW - gap, cell.h * innerH - gap)

@@ -3,8 +3,9 @@ import type { CSSProperties, PointerEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { cellRect, clampPan, coverFit, layouts, ratios } from './geometry'
 import type { Rect } from './geometry'
-import { exportCollage, filters, mediaSize } from './export'
+import { exportCollage, filters } from './export'
 import type { Tile } from './export'
+import { mediaKind, mediaSize, validateMedia } from './media'
 import './style.css'
 
 const paths = {
@@ -148,9 +149,15 @@ function App() {
   const [progress, setProgress] = useState(0)
   const [status, setStatus] = useState('')
   const [failed, setFailed] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [edited, setEdited] = useState(false)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const board = useRef<HTMLDivElement>(null)
-  const input = useRef<HTMLInputElement>(null)
+  const singleInput = useRef<HTMLInputElement>(null)
+  const batchInput = useRef<HTMLInputElement>(null)
+  const demoDialog = useRef<HTMLDialogElement>(null)
+  const pendingDemo = useRef(false)
+  const exportController = useRef<AbortController | null>(null)
   const target = useRef(0)
   const objectUrls = useRef(new Set<string>())
   const cells = layouts[layout].cells
@@ -158,6 +165,8 @@ function App() {
   const visible = tiles.slice(0, cells.length)
   const populated = visible.filter(Boolean).length
   const hasVideo = visible.some(tile => tile?.kind === 'video')
+  const full = populated === cells.length
+  const busy = working || importing
   const active = selected === null ? undefined : visible[selected]
   const scale = Math.min(size.w, size.h) / 100
 
@@ -172,9 +181,12 @@ function App() {
     const prevUrl = tiles[index]?.url
     if (prevUrl && prevUrl !== next?.url && objectUrls.current.delete(prevUrl)) URL.revokeObjectURL(prevUrl)
     setTiles(current => Object.assign([...current], { [index]: next }))
+    setEdited(true)
+    setStatus('')
   }
 
   function editTile(index: number, change: Partial<Tile>) {
+    setEdited(true)
     setTiles(current => {
       const tile = current[index]
       return tile ? Object.assign([...current], { [index]: { ...tile, ...change } }) : current
@@ -183,18 +195,56 @@ function App() {
 
   function filePicker(index: number) {
     target.current = index
-    input.current?.click()
+    singleInput.current?.click()
   }
 
-  function importFile(file?: File) {
-    if (!file) return
-    const kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : undefined
-    if (!kind) { setFailed(true); setStatus('Hãy chọn một tệp ảnh hoặc video.'); return }
-    const url = URL.createObjectURL(file)
-    objectUrls.current.add(url)
-    setTile(target.current, initialTile(kind, url, file.name))
-    selectTile(target.current)
-    setStatus('')
+  async function importFiles(files: File[], batch: boolean) {
+    if (!files.length || busy) return
+    const slots = batch ? cells.flatMap((_, i) => tiles[i] ? [] : [i]) : [target.current]
+    if (!slots.length) return
+    setImporting(true)
+    setFailed(false)
+    setStatus('Đang kiểm tra tệp…')
+    const next = [...tiles]
+    const errors: string[] = []
+    let used = 0
+    let remaining = 0
+    try {
+      for (const [i, file] of files.entries()) {
+        if (used === slots.length) {
+          remaining = files.length - i
+          break
+        }
+        const kind = mediaKind(file)
+        if (!kind) {
+          errors.push(`Không phải ảnh hoặc video: ${file.name}`)
+          continue
+        }
+        const url = URL.createObjectURL(file)
+        try {
+          await validateMedia(kind, url, file.name)
+        } catch {
+          URL.revokeObjectURL(url)
+          errors.push(`Không thể đọc tệp: ${file.name}`)
+          continue
+        }
+        const index = slots[used++]
+        const previous = next[index]?.url
+        if (previous && objectUrls.current.delete(previous)) URL.revokeObjectURL(previous)
+        next[index] = initialTile(kind, url, file.name)
+        objectUrls.current.add(url)
+      }
+      if (used) {
+        setTiles(next)
+        setEdited(true)
+        if (!batch) selectTile(slots[0])
+      }
+      setFailed(Boolean(errors.length))
+      const overflow = remaining ? `Không đủ ô trống cho ${remaining} tệp.` : ''
+      setStatus([errors.join(' · '), overflow].filter(Boolean).join(' · '))
+    } finally {
+      setImporting(false)
+    }
   }
 
   function selectTile(index: number) {
@@ -210,16 +260,25 @@ function App() {
       : initialTile('image', `/samples/scene-${i % sampleNames.length + 1}.jpg`, sampleNames[i % sampleNames.length])))
     setSelected(null)
     setTab('layout')
+    setEdited(false)
     setStatus('')
   }
 
+  function requestDemo(video: boolean) {
+    if (!edited) { demo(video); return }
+    pendingDemo.current = video
+    demoDialog.current?.showModal()
+  }
+
   async function download() {
+    const controller = new AbortController()
+    exportController.current = controller
     setWorking(true)
     setProgress(0)
     setFailed(false)
     setStatus('')
     try {
-      const { blob, extension } = await exportCollage({ cells, tiles: visible, w: aspect.w, h: aspect.h, gap, radius, color, caption, captionColor, captionSize }, setProgress)
+      const { blob, extension } = await exportCollage({ cells, tiles: visible, w: aspect.w, h: aspect.h, gap, radius, color, caption, captionColor, captionSize }, setProgress, controller.signal)
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
@@ -230,9 +289,10 @@ function App() {
       window.setTimeout(() => URL.revokeObjectURL(url), 60000)
       setStatus(`Đã xuất ${extension.toUpperCase()}. Kiểm tra mục tải xuống.`)
     } catch (error) {
-      setFailed(true)
-      setStatus(error instanceof Error ? error.message : 'Không xuất được collage.')
+      setFailed(!controller.signal.aborted)
+      setStatus(controller.signal.aborted ? 'Đã hủy xuất.' : error instanceof Error ? error.message : 'Không xuất được collage.')
     } finally {
+      exportController.current = null
       setWorking(false)
     }
   }
@@ -241,17 +301,22 @@ function App() {
     <header className="top"><div className="top-inner">
       <div className="brand"><span className="brand-mark"><Icon name="grid" size={19} /></span>Collage<span className="brand-light">Studio</span></div>
       <span className="privacy"><Icon name="shield" size={16} /> Tệp chỉ nằm trên thiết bị</span>
-      <button type="button" className="export" disabled={!populated || working} onClick={() => void download()}><Icon name="download" size={17} /> {working ? `Đang xuất ${Math.round(progress * 100)}%` : 'Xuất collage'}</button>
+      <button type="button" className="export" disabled={!populated || busy} onClick={() => void download()}><Icon name="download" size={17} /> {working ? `Đang xuất ${Math.round(progress * 100)}%` : 'Xuất collage'}</button>
     </div></header>
     <main className="workspace">
       <section className="intro">
         <div><p className="kicker"><span /> XƯỞNG SÁNG TẠO</p><h1>Ghép ảnh &amp; video<span>.</span></h1><p className="intro-copy">Đặt những khoảnh khắc yêu thích vào cùng một khung hình.</p></div>
-        <div className="demos"><span>THỬ NGAY</span><button type="button" disabled={working} onClick={() => demo(false)}><Icon name="photo" size={16} /> Ảnh mẫu</button><button type="button" disabled={working} onClick={() => demo(true)}><Icon name="video" size={16} /> Video mẫu</button></div>
+        <div className="demos"><span>THỬ NGAY</span><button type="button" disabled={busy} onClick={() => requestDemo(false)}><Icon name="photo" size={16} /> Ảnh mẫu</button><button type="button" disabled={busy} onClick={() => requestDemo(true)}><Icon name="video" size={16} /> Video mẫu</button></div>
       </section>
-      {(status || working) && <div className={`status ${failed ? 'error' : ''}`} role="status">{working ? <><progress max={1} value={progress} /> Hãy giữ thẻ này mở trong khi xuất.</> : status}</div>}
-      <div className="studio" inert={working}>
+      {(status || working) && <div className={`status ${failed ? 'error' : ''}`}><div role="status">{working ? <><progress max={1} value={progress} /> Hãy giữ thẻ này mở trong khi xuất.</> : status}</div>
+        {working && <button type="button" onClick={() => exportController.current?.abort()}>Hủy xuất</button>}
+      </div>}
+      <div className="studio" inert={busy}>
         <section className="preview panel" aria-label="Bản xem trước">
-          <div className="panel-bar"><div><span className="live-dot" /> Bản xem trước</div><span className="ratio-tag">{aspect.name}</span></div>
+          <div className="panel-bar"><div><span className="live-dot" /> Bản xem trước</div><div>
+            <button type="button" className="batch-add" disabled={full} onClick={() => batchInput.current?.click()} aria-label="Thêm nhiều tệp"><Icon name="plus" size={15} /> Thêm nhiều</button>
+            <span className="ratio-tag">{aspect.name}</span>
+          </div></div>
           <div className="stage">
             <div ref={board} className="board" aria-label="Khung collage" style={{ aspectRatio: `${aspect.w} / ${aspect.h}`, '--ratio': aspect.w / aspect.h, backgroundColor: color } as CSSProperties}>
               {size.w > 0 && cells.map((cell, i) => <Cell key={i} tile={tiles[i]} bounds={cellRect(cell, size.w, size.h, gap * scale)} radius={radius * scale} selected={selected === i} index={i}
@@ -292,7 +357,16 @@ function App() {
         </section>
       </div>
       <footer><span>COLLAGE STUDIO <span className="footer-dot">·</span> XƯỞNG GHÉP ẢNH &amp; VIDEO</span><a href="https://app.devin.ai/sessions/b69756d9fbb44613ad7db76967c9297a" target="_blank" rel="noreferrer">Yêu cầu thay đổi <Icon name="arrow" size={13} /></a></footer>
-      <input hidden type="file" ref={input} accept="image/*,video/*" onChange={e => { importFile(e.target.files?.[0]); e.target.value = '' }} />
+      <input hidden type="file" ref={singleInput} accept="image/*,video/*" onChange={e => { void importFiles(Array.from(e.target.files ?? []), false); e.target.value = '' }} />
+      <input hidden type="file" ref={batchInput} accept="image/*,video/*" multiple onChange={e => { void importFiles(Array.from(e.target.files ?? []), true); e.target.value = '' }} />
+      <dialog ref={demoDialog} aria-labelledby="demo-dialog-title">
+        <h2 id="demo-dialog-title">Thay collage hiện tại?</h2>
+        <p>Mở mẫu sẽ thay các tệp và chỉnh sửa trong ô của bạn.</p>
+        <div className="dialog-actions">
+          <button type="button" onClick={() => demoDialog.current?.close()} autoFocus>Giữ collage</button>
+          <button type="button" onClick={() => { demoDialog.current?.close(); demo(pendingDemo.current) }}>Mở mẫu</button>
+        </div>
+      </dialog>
     </main>
   </>
 }

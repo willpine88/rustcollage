@@ -3,6 +3,7 @@ import type { Rect } from './geometry'
 import { paintCaption } from './caption'
 import { abortable, createMedia, loadMedia, mediaSize, releaseMedia } from './media'
 import type { MediaKind } from './media'
+import { withPrintDensity } from './print'
 
 export const filters = [
   { name: 'Gốc', value: 'none' },
@@ -14,7 +15,7 @@ export const filters = [
 ]
 
 export type Tile = { kind: MediaKind; url: string; name: string; zoom: number; x: number; y: number; filter: number; rotation: number; flipped: boolean }
-type Design = { cells: Rect[]; tiles: (Tile | undefined)[]; w: number; h: number; gap: number; radius: number; color: string; caption: string; captionColor: string; captionSize: number }
+type Design = { cells: Rect[]; tiles: (Tile | undefined)[]; w: number; h: number; print: boolean; gap: number; radius: number; color: string; caption: string; captionColor: string; captionSize: number }
 
 export function selectVideoFormat(isSupported: (mime: string) => boolean, audio: boolean) {
   const audioMp4 = audio ? ',mp4a.40.2' : ''
@@ -102,7 +103,7 @@ export async function exportCollage(design: Design, progress: (value: number) =>
     return tile && createMedia(tile.kind)
   })
   const clips = media.flatMap((source, i) => source instanceof HTMLVideoElement ? [{ video: source, tile: design.tiles[i]! }] : [])
-  const { w, h } = exportSize(design.w, design.h, clips.length > 0)
+  const { w, h } = exportSize(design.w, design.h, clips.length > 0, design.print)
   const scale = Math.min(w, h) / 100
   const createCanvas = () => {
     const canvas = document.createElement('canvas')
@@ -165,7 +166,7 @@ export async function exportCollage(design: Design, progress: (value: number) =>
     if (!clips.length) {
       const blob = await abortable(new Promise<Blob | null>(resolve => output.canvas.toBlob(resolve, 'image/png')), signal)
       if (!blob) throw new Error('Không tạo được ảnh PNG.')
-      return { blob, extension: 'png' }
+      return { blob: design.print ? await abortable(withPrintDensity(blob), signal) : blob, extension: 'png' }
     }
     if (!output.canvas.captureStream || !window.MediaRecorder) throw new Error('Hãy dùng trình duyệt mới hơn để xuất video.')
 

@@ -2,6 +2,8 @@
 
 A Vietnamese-language, browser-only editor for mixing photos and videos. Use **Ảnh mẫu** or **Video mẫu** to try it without uploading a file. Tap an empty tile to add local media or use **Thêm nhiều** to fill empty tiles together. Select a filled tile to crop, rotate, flip, swap, filter, or replace it.
 
+Choose **Bố cục → In ảnh** for standard photo sizes in centimeters or inches. Print PNG exports use the selected orientation and include 300 DPI metadata; social sizes retain their original export behavior.
+
 ## Recommendation and research
 
 | Option | Finding |

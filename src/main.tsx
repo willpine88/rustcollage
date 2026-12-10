@@ -1,12 +1,14 @@
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { cellRect, clampPan, coverFit, layouts, quarterTurn, ratios } from './geometry'
+import { cellRect, clampPan, coverFit, exportSize, layouts, quarterTurn, ratios } from './geometry'
 import type { Rect } from './geometry'
 import { paintCaption } from './caption'
 import { exportCollage, filters } from './export'
 import type { Tile } from './export'
 import { mediaKind, mediaSize, validateMedia } from './media'
+import { PRINT_DPI, printLabel, printPixels, printSizes } from './print'
+import type { Orientation, PrintUnit } from './print'
 import './style.css'
 
 const paths = {
@@ -24,6 +26,7 @@ const paths = {
   pause: 'M9 5v14m6-14v14',
   sound: 'M3 9h4l5-4v14l-5-4H3z M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14',
   muted: 'M3 9h4l5-4v14l-5-4H3z m13 1 5 5m0-5-5 5',
+  print: 'M6 8V3h12v5 M6 17H3V8h18v9h-3 M6 14h12v7H6z M17 11h1',
 }
 
 function Icon({ name, size = 18 }: { name: keyof typeof paths; size?: number }) {
@@ -32,7 +35,7 @@ function Icon({ name, size = 18 }: { name: keyof typeof paths; size?: number }) 
 
 const initialTile = (kind: Tile['kind'], url: string, name: string): Tile => ({ kind, url, name, zoom: 1, x: 0, y: 0, filter: 0, rotation: 0, flipped: false })
 const sampleNames = ['Thung lũng Yosemite', 'Nắng sa mạc', 'Hoàng hôn bên biển', 'Vùng núi tuyết']
-const colors = ['#fffcf5', '#202921', '#dee6cd', '#ead5bd', '#d4dce9', '#e9d2d5']
+const colors = ['#ffffff', '#131b31', '#dde6ff', '#eee0ff', '#f6dce8', '#ffe6cf']
 const zoomWithin = (value: number) => Math.min(4, Math.max(1, value))
 const tabs = [{ id: 'layout', name: 'Bố cục', icon: 'grid' }, { id: 'style', name: 'Thiết kế', icon: 'style' }, { id: 'media', name: 'Chỉnh ô', icon: 'media' }] as const
 
@@ -156,6 +159,10 @@ function Cell({ tile, bounds, radius, selected, index, playing, muted, captionTo
 function App() {
   const [layout, setLayout] = useState(2)
   const [ratio, setRatio] = useState(0)
+  const [print, setPrint] = useState(false)
+  const [printUnit, setPrintUnit] = useState<PrintUnit>('cm')
+  const [presetIndex, setPresetIndex] = useState({ cm: 1, in: 1 })
+  const [orientation, setOrientation] = useState<Orientation>('portrait')
   const [tab, setTab] = useState<typeof tabs[number]['id']>('layout')
   const [tiles, setTiles] = useState<(Tile | undefined)[]>([])
   const [selected, setSelected] = useState<number | null>(null)
@@ -185,10 +192,13 @@ function App() {
   const target = useRef(0)
   const objectUrls = useRef(new Set<string>())
   const cells = layouts[layout].cells
-  const aspect = ratios[ratio]
+  const preset = printSizes[printUnit][presetIndex[printUnit]]
+  const aspect = print ? { ...printPixels(preset, printUnit, orientation), name: preset.name ?? `${printLabel(preset)} ${printUnit}` } : ratios[ratio]
   const visible = tiles.slice(0, cells.length)
   const populated = visible.filter(Boolean).length
   const hasVideo = visible.some(tile => tile?.kind === 'video')
+  const output = exportSize(aspect.w, aspect.h, hasVideo, print)
+  const dimensions = `${output.w} × ${output.h} px`
   const full = populated === cells.length
   const busy = working || importing
   const active = selected === null ? undefined : visible[selected]
@@ -336,7 +346,7 @@ function App() {
     setFailed(false)
     setStatus('')
     try {
-      const { blob, extension } = await exportCollage({ cells, tiles: visible, w: aspect.w, h: aspect.h, gap, radius, color, caption, captionColor, captionSize }, setProgress, controller.signal)
+      const { blob, extension } = await exportCollage({ cells, tiles: visible, w: aspect.w, h: aspect.h, print, gap, radius, color, caption, captionColor, captionSize }, setProgress, controller.signal)
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
@@ -345,7 +355,9 @@ function App() {
       link.click()
       link.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 60000)
-      setStatus(`Đã xuất ${extension.toUpperCase()}. Kiểm tra mục tải xuống.`)
+      setStatus(print && !hasVideo
+        ? `Đã xuất PNG · ${dimensions} · ${PRINT_DPI} DPI.`
+        : `Đã xuất ${extension.toUpperCase()}. Kiểm tra mục tải xuống.`)
     } catch (error) {
       setFailed(!controller.signal.aborted)
       setStatus(controller.signal.aborted ? 'Đã hủy xuất.' : error instanceof Error ? error.message : 'Không xuất được collage.')
@@ -393,7 +405,30 @@ function App() {
           <div className="tabs" aria-label="Công cụ">{tabs.map(item => <button key={item.id} type="button" aria-pressed={tab === item.id} onClick={() => setTab(item.id)}><Icon name={item.icon} size={17} />{item.name}</button>)}</div>
           <div className="editor-content">
             {tab === 'layout' && <>
-              <Field name="Tỷ lệ khung hình"><div className="ratios">{ratios.map((item, i) => <button key={item.name} type="button" aria-pressed={ratio === i} onClick={() => setRatio(i)}>{item.name}</button>)}</div></Field>
+              <Field name="Kích thước khung">
+                <div className="frame-mode choices" role="group" aria-label="Mục đích sử dụng">
+                  <button type="button" aria-pressed={!print} onClick={() => { setPrint(false); setStatus('') }}><Icon name="photo" size={16} /> Mạng xã hội</button>
+                  <button type="button" aria-pressed={print} onClick={() => { setPrint(true); setStatus('') }}><Icon name="print" size={16} /> In ảnh</button>
+                </div>
+                {print ? <div className="print-picker">
+                  <div className="print-heading">
+                    <span>Khổ in tiêu chuẩn</span>
+                    <div className="unit-switch choices" role="group" aria-label="Đơn vị khổ in">
+                      {(['cm', 'in'] as const).map(unit => <button key={unit} type="button" aria-pressed={printUnit === unit} onClick={() => { setPrintUnit(unit); setStatus('') }}>{unit.toUpperCase()}</button>)}
+                    </div>
+                  </div>
+                  <div className="print-sizes choices" role="group" aria-label="Khổ in">
+                    {printSizes[printUnit].map((item, i) => <button key={printLabel(item)} type="button" aria-pressed={presetIndex[printUnit] === i} onClick={() => { setPresetIndex(current => ({ ...current, [printUnit]: i })); setStatus('') }}>
+                      {item.name && <b>{item.name} · </b>}{printLabel(item)}
+                    </button>)}
+                  </div>
+                  <div className="orientation choices" role="group" aria-label="Hướng khung">
+                    <button type="button" disabled={preset.w === preset.h} aria-pressed={orientation === 'portrait' && preset.w !== preset.h} onClick={() => { setOrientation('portrait'); setStatus('') }}><span className="orientation-icon" /> Khung dọc</button>
+                    <button type="button" disabled={preset.w === preset.h} aria-pressed={orientation === 'landscape' && preset.w !== preset.h} onClick={() => { setOrientation('landscape'); setStatus('') }}><span className="orientation-icon landscape" /> Khung ngang</button>
+                  </div>
+                  {hasVideo && <p className="muted print-note">300 DPI chỉ áp dụng cho ảnh PNG. Video dùng tỷ lệ của khổ in.</p>}
+                </div> : <div className="ratios choices" role="group" aria-label="Tỷ lệ mạng xã hội">{ratios.map((item, i) => <button key={item.name} type="button" aria-pressed={ratio === i} onClick={() => { setRatio(i); setStatus('') }}>{item.name}</button>)}</div>}
+              </Field>
               <Field name="Mẫu bố cục" setting={`${cells.length} ô`}>
                 <div className="layouts">{layouts.map((item, i) => <button key={item.name} type="button" title={item.name} aria-label={item.name} aria-pressed={layout === i} onClick={() => {
                   setLayout(i)
@@ -424,7 +459,7 @@ function App() {
               <div className="media-actions"><button type="button" onClick={() => filePicker(selected)}>Thay tệp</button><button type="button" onClick={() => { setTile(selected); setSelected(null) }}>Xóa tệp</button></div>
             </> : <div className="media-empty"><Icon name="media" size={26} /><p>Chọn một ô có ảnh hoặc video để chỉnh sửa.</p></div>)}
           </div>
-          <div className="editor-foot"><span>ĐỊNH DẠNG ĐẦU RA</span><strong>{hasVideo ? 'Video · MP4 / WebM' : 'Ảnh · PNG'}</strong></div>
+          <div className="editor-foot"><span>ĐẦU RA</span><strong>{hasVideo ? 'Video · MP4 / WebM' : 'Ảnh · PNG'}{print && ` · ${dimensions}${hasVideo ? '' : ` · ${PRINT_DPI} DPI`}`}</strong></div>
         </section>
       </div>
       <footer><span>COLLAGE STUDIO <span className="footer-dot">·</span> XƯỞNG GHÉP ẢNH &amp; VIDEO</span><a href="https://app.devin.ai/sessions/b69756d9fbb44613ad7db76967c9297a" target="_blank" rel="noreferrer">Yêu cầu thay đổi <Icon name="arrow" size={13} /></a></footer>

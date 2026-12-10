@@ -31,6 +31,12 @@ npm start
 
 Open <http://localhost:4173>. On a static host publish `dist/` after running `npm run build`.
 
+## Windows desktop build
+
+Run `npm ci` and `npm run build:windows` to create the unsigned, portable x64 executable at `release/Collage-Studio-1.0.0-x64.exe`. Cross-building on Linux requires Wine. Double-click the executable to launch Collage Studio; no installer, local server, or internet connection is required.
+
+Electron serves the same Vite build through a local application protocol so bundled media, file pickers, and export work without changing web deployment. `npm run build:desktop:linux` builds a Linux x64 directory for desktop smoke testing.
+
 ## Demo media
 
 Bundled images are from [Unsplash](https://unsplash.com/license): [Yosemite](https://images.unsplash.com/photo-1472396961693-142e6e269027), [desert](https://images.unsplash.com/photo-1509316785289-025f5b846b35), [ocean](https://images.unsplash.com/photo-1473116763249-2faaef81ccda), and [mountains](https://images.unsplash.com/photo-1486870591958-9b9d0d1dda99). The sample video animates the ocean photo with an original synthesized tone.

@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { exportSize } from './geometry'
-import { printPixels, printSizes, withPrintDensity } from './print'
+import { printLabel, printPixels, printSizes, withPrintDensity } from './print'
 
 describe('print sizing at 300 DPI', () => {
+  it('uses English decimal separators for fractional size labels', () => {
+    expect(printLabel(printSizes.cm[6])).toBe('21 × 29.7')
+    expect(printLabel(printSizes.in[0])).toBe('3.5 × 5')
+  })
+
   it('rounds metric pixels separately and swaps dimensions for landscape', () => {
     const size = printSizes.cm[1]
     expect(printPixels(size, 'cm', 'portrait')).toEqual({ w: 1181, h: 1772 })

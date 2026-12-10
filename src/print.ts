@@ -8,7 +8,7 @@ export const printSizes: Record<PrintUnit, PrintSize[]> = {
   in: [{ w: 3.5, h: 5 }, { w: 4, h: 6 }, { w: 5, h: 7 }, { w: 8, h: 10 }, { w: 8.5, h: 11 }, { w: 11, h: 14 }, { w: 4, h: 4 }],
 }
 
-const number = new Intl.NumberFormat('vi-VN', { useGrouping: false })
+const number = new Intl.NumberFormat('en', { useGrouping: false })
 
 export function printLabel({ w, h }: PrintSize) {
   return `${number.format(w)} × ${number.format(h)}`
@@ -52,5 +52,5 @@ export async function withPrintDensity(blob: Blob) {
     }
     start = end
   }
-  throw new Error('Không thể đặt độ phân giải in cho ảnh PNG.')
+  throw new Error('Could not set the PNG print resolution.')
 }

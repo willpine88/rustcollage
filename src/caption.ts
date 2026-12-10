@@ -10,7 +10,7 @@ function linesFor(text: string, size: number, maxWidth: number, measure: Measure
     line = ''
     if (measure(word, size) <= maxWidth) { line = word; continue }
     const letters = typeof Intl.Segmenter === 'function'
-      ? Array.from(new Intl.Segmenter('vi', { granularity: 'grapheme' }).segment(word), item => item.segment)
+      ? Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(word), item => item.segment)
       : Array.from(word)
     for (const letter of letters) {
       if (line && measure(line + letter, size) > maxWidth) { lines.push(line); line = '' }

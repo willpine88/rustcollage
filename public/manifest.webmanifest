@@ -1,7 +1,8 @@
 {
   "name": "Collage Studio",
   "short_name": "Collage Studio",
-  "lang": "vi",
+  "lang": "en",
+  "description": "Create photo and video collages right in your browser.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f2f5fb",

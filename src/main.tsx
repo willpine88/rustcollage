@@ -34,10 +34,10 @@ function Icon({ name, size = 18 }: { name: keyof typeof paths; size?: number }) 
 }
 
 const initialTile = (kind: Tile['kind'], url: string, name: string): Tile => ({ kind, url, name, zoom: 1, x: 0, y: 0, filter: 0, rotation: 0, flipped: false })
-const sampleNames = ['Thung lũng Yosemite', 'Nắng sa mạc', 'Hoàng hôn bên biển', 'Vùng núi tuyết']
+const sampleNames = ['Yosemite Valley', 'Desert sun', 'Seaside sunset', 'Snowy mountains']
 const colors = ['#ffffff', '#131b31', '#dde6ff', '#eee0ff', '#f6dce8', '#ffe6cf']
 const zoomWithin = (value: number) => Math.min(4, Math.max(1, value))
-const tabs = [{ id: 'layout', name: 'Bố cục', icon: 'grid' }, { id: 'style', name: 'Thiết kế', icon: 'style' }, { id: 'media', name: 'Chỉnh ô', icon: 'media' }] as const
+const tabs = [{ id: 'layout', name: 'Layout', icon: 'grid' }, { id: 'style', name: 'Design', icon: 'style' }, { id: 'media', name: 'Edit tile', icon: 'media' }] as const
 
 function Field({ name, setting, children }: { name: string; setting?: ReactNode; children: ReactNode }) {
   return <div className="field"><div className="field-title">{name}{setting && <span>{setting}</span>}</div>{children}</div>
@@ -139,11 +139,11 @@ function Cell({ tile, bounds, radius, selected, index, playing, muted, captionTo
     }
   }
 
-  if (!tile) return <button type="button" className="cell empty" style={style} onClick={onAdd} aria-label={`Thêm ảnh hoặc video vào ô ${index + 1}`}>
-    <span className="add-icon"><Icon name="plus" size={20} /></span><span>Thêm tệp</span><small>{String(index + 1).padStart(2, '0')}</small>
+  if (!tile) return <button type="button" className="cell empty" style={style} onClick={onAdd} aria-label={`Add a photo or video to tile ${index + 1}`}>
+    <span className="add-icon"><Icon name="plus" size={20} /></span><span>Add file</span><small>{String(index + 1).padStart(2, '0')}</small>
   </button>
 
-  const label = `Ô ${index + 1}: ${tile.name}`
+  const label = `Tile ${index + 1}: ${tile.name}`
   return <div ref={node} role="button" tabIndex={0} aria-label={label} aria-pressed={selected} className={`cell filled ${selected ? 'selected' : ''}`} style={style}
     onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
     onClick={() => { if (!skipClick.current) onSelect(); skipClick.current = false }}
@@ -152,7 +152,7 @@ function Cell({ tile, bounds, radius, selected, index, playing, muted, captionTo
       ? <video ref={player} key={tile.url} src={tile.url} style={crop} muted={muted} loop playsInline onLoadedMetadata={e => setSource({ url: tile.url, ...mediaSize(e.currentTarget) })} onError={() => setBadUrl(tile.url)} />
       : <img key={tile.url} src={tile.url} style={crop} alt="" draggable={false} onLoad={e => setSource({ url: tile.url, ...mediaSize(e.currentTarget) })} onError={() => setBadUrl(tile.url)} />}
     {tile.kind === 'video' && bounds.y + 31 < captionTop && <span className="video-tag"><Icon name="video" size={13} /> VIDEO</span>}
-    {badUrl === tile.url && <span className="bad-media">Không đọc được tệp</span>}
+    {badUrl === tile.url && <span className="bad-media">Can't read this file</span>}
   </div>
 }
 
@@ -270,7 +270,7 @@ function App() {
     if (!slots.length) return
     setImporting(true)
     setFailed(false)
-    setStatus('Đang kiểm tra tệp…')
+    setStatus('Checking files…')
     const next = [...tiles]
     const errors: string[] = []
     let used = 0
@@ -283,7 +283,7 @@ function App() {
         }
         const kind = mediaKind(file)
         if (!kind) {
-          errors.push(`Không phải ảnh hoặc video: ${file.name}`)
+          errors.push(`Not a photo or video: ${file.name}`)
           continue
         }
         const url = URL.createObjectURL(file)
@@ -291,7 +291,7 @@ function App() {
           await validateMedia(kind, url, file.name)
         } catch {
           URL.revokeObjectURL(url)
-          errors.push(`Không thể đọc tệp: ${file.name}`)
+          errors.push(`Could not read file: ${file.name}`)
           continue
         }
         const index = slots[used++]
@@ -306,7 +306,7 @@ function App() {
         if (!batch) selectTile(slots[0])
       }
       setFailed(Boolean(errors.length))
-      const overflow = remaining ? `Không đủ ô trống cho ${remaining} tệp.` : ''
+      const overflow = remaining ? `Not enough empty tiles for ${remaining} more ${remaining === 1 ? 'file' : 'files'}.` : ''
       setStatus([errors.join(' · '), overflow].filter(Boolean).join(' · '))
     } finally {
       setImporting(false)
@@ -322,7 +322,7 @@ function App() {
     objectUrls.current.forEach(url => URL.revokeObjectURL(url))
     objectUrls.current.clear()
     setTiles(cells.map((_, i) => video && i === cells.length - 1
-      ? initialTile('video', '/samples/motion.mp4', 'Bờ biển chuyển động')
+      ? initialTile('video', '/samples/motion.mp4', 'Moving shoreline')
       : initialTile('image', `/samples/scene-${i % sampleNames.length + 1}.jpg`, sampleNames[i % sampleNames.length])))
     setSelected(null)
     setTab('layout')
@@ -356,11 +356,11 @@ function App() {
       link.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 60000)
       setStatus(print && !hasVideo
-        ? `Đã xuất PNG · ${dimensions} · ${PRINT_DPI} DPI.`
-        : `Đã xuất ${extension.toUpperCase()}. Kiểm tra mục tải xuống.`)
+        ? `Exported PNG · ${dimensions} · ${PRINT_DPI} DPI.`
+        : `Exported ${extension.toUpperCase()}. Check your downloads.`)
     } catch (error) {
       setFailed(!controller.signal.aborted)
-      setStatus(controller.signal.aborted ? 'Đã hủy xuất.' : error instanceof Error ? error.message : 'Không xuất được collage.')
+      setStatus(controller.signal.aborted ? 'Export canceled.' : error instanceof Error ? error.message : 'Could not export the collage.')
     } finally {
       exportController.current = null
       setWorking(false)
@@ -370,66 +370,66 @@ function App() {
   return <>
     <header className="top"><div className="top-inner">
       <div className="brand"><span className="brand-mark"><Icon name="grid" size={19} /></span>Collage<span className="brand-light">Studio</span></div>
-      <span className="privacy"><Icon name="shield" size={16} /> Tệp chỉ nằm trên thiết bị</span>
-      <button type="button" className="export" disabled={!populated || busy} onClick={() => void download()}><Icon name="download" size={17} /> {working ? `Đang xuất ${Math.round(progress * 100)}%` : 'Xuất collage'}</button>
+      <span className="privacy"><Icon name="shield" size={16} /> Your files stay on your device</span>
+      <button type="button" className="export" disabled={!populated || busy} onClick={() => void download()}><Icon name="download" size={17} /> {working ? `Exporting ${Math.round(progress * 100)}%` : 'Export collage'}</button>
     </div></header>
     <main className="workspace">
       <section className="intro">
-        <div><p className="kicker"><span /> XƯỞNG SÁNG TẠO</p><h1>Ghép ảnh &amp; video<span>.</span></h1><p className="intro-copy">Đặt những khoảnh khắc yêu thích vào cùng một khung hình.</p></div>
-        <div className="demos"><span>THỬ NGAY</span><button type="button" disabled={busy} onClick={() => requestDemo(false)}><Icon name="photo" size={16} /> Ảnh mẫu</button><button type="button" disabled={busy} onClick={() => requestDemo(true)}><Icon name="video" size={16} /> Video mẫu</button></div>
+        <div><p className="kicker"><span /> CREATIVE STUDIO</p><h1>Photo &amp; video collages<span>.</span></h1><p className="intro-copy">Bring your favorite moments together in one frame.</p></div>
+        <div className="demos"><span>TRY IT OUT</span><button type="button" disabled={busy} onClick={() => requestDemo(false)}><Icon name="photo" size={16} /> Sample photos</button><button type="button" disabled={busy} onClick={() => requestDemo(true)}><Icon name="video" size={16} /> Sample videos</button></div>
       </section>
-      {(status || working) && <div className={`status ${failed ? 'error' : ''}`}><div role="status">{working ? <><progress max={1} value={progress} /> Hãy giữ thẻ này mở trong khi xuất.</> : status}</div>
-        {working && <button type="button" onClick={() => exportController.current?.abort()}>Hủy xuất</button>}
+      {(status || working) && <div className={`status ${failed ? 'error' : ''}`}><div role="status">{working ? <><progress max={1} value={progress} aria-label="Export progress" /> Keep this tab open while exporting.</> : status}</div>
+        {working && <button type="button" onClick={() => exportController.current?.abort()}>Cancel export</button>}
       </div>}
       <div className="studio" inert={busy}>
-        <section className="preview panel" aria-label="Bản xem trước">
-          <div className="panel-bar"><div><span className="live-dot" /> Bản xem trước</div><div>
-            <button type="button" className="batch-add" disabled={full} onClick={() => batchInput.current?.click()} aria-label="Thêm nhiều tệp"><Icon name="plus" size={15} /> Thêm nhiều</button>
+        <section className="preview panel" aria-label="Preview">
+          <div className="panel-bar"><div><span className="live-dot" /> Preview</div><div>
+            <button type="button" className="batch-add" disabled={full} onClick={() => batchInput.current?.click()} aria-label="Add multiple files"><Icon name="plus" size={15} /> Add files</button>
             <span className="ratio-tag">{aspect.name}</span>
           </div></div>
           <div className="stage">
-            <div ref={board} className="board" aria-label="Khung collage" style={{ aspectRatio: `${aspect.w} / ${aspect.h}`, '--ratio': aspect.w / aspect.h, backgroundColor: color } as CSSProperties}>
+            <div ref={board} className="board" aria-label="Collage frame" style={{ aspectRatio: `${aspect.w} / ${aspect.h}`, '--ratio': aspect.w / aspect.h, backgroundColor: color } as CSSProperties}>
               {size.w > 0 && cells.map((cell, i) => <Cell key={i} tile={tiles[i]} bounds={cellRect(cell, size.w, size.h, gap * scale)} radius={radius * scale} selected={selected === i} index={i}
                 playing={playing && !working} muted={muted} captionTop={captionTop}
                 onAdd={() => filePicker(i)} onSelect={() => selectTile(i)} onEdit={change => editTile(i, change)} />)}
               <canvas ref={captionLayer} className="caption" role="img" aria-label={caption} aria-hidden={!caption.trim()} />
             </div>
           </div>
-          {hasVideo && <div className="playback" aria-label="Điều khiển bản xem trước">
-            <button type="button" onClick={() => controlPreview(!playing, muted)}><Icon name={playing ? 'pause' : 'play'} size={16} />{playing ? 'Tạm dừng' : 'Phát video'}</button>
-            <button type="button" onClick={() => controlPreview(playing, !muted)}><Icon name={muted ? 'muted' : 'sound'} size={16} />{muted ? 'Bật tiếng' : 'Tắt tiếng'}</button>
+          {hasVideo && <div className="playback" aria-label="Preview controls">
+            <button type="button" onClick={() => controlPreview(!playing, muted)}><Icon name={playing ? 'pause' : 'play'} size={16} />{playing ? 'Pause' : 'Play'}</button>
+            <button type="button" onClick={() => controlPreview(playing, !muted)}><Icon name={muted ? 'muted' : 'sound'} size={16} />{muted ? 'Unmute' : 'Mute'}</button>
           </div>}
-          <div className="panel-foot"><span><Icon name="cursor" size={15} /> Chạm để thêm tệp · Kéo để căn khung</span><span>{populated}/{cells.length} ô đã dùng</span></div>
+          <div className="panel-foot"><span><Icon name="cursor" size={15} /> Tap to add files · Drag to reposition</span><span>{populated}/{cells.length} tiles filled</span></div>
         </section>
-        <section className="editor panel" aria-label="Công cụ chỉnh sửa">
-          <div className="tabs" aria-label="Công cụ">{tabs.map(item => <button key={item.id} type="button" aria-pressed={tab === item.id} onClick={() => setTab(item.id)}><Icon name={item.icon} size={17} />{item.name}</button>)}</div>
+        <section className="editor panel" aria-label="Editing tools">
+          <div className="tabs" aria-label="Tools">{tabs.map(item => <button key={item.id} type="button" aria-pressed={tab === item.id} onClick={() => setTab(item.id)}><Icon name={item.icon} size={17} />{item.name}</button>)}</div>
           <div className="editor-content">
             {tab === 'layout' && <>
-              <Field name="Kích thước khung">
-                <div className="frame-mode choices" role="group" aria-label="Mục đích sử dụng">
-                  <button type="button" aria-pressed={!print} onClick={() => { setPrint(false); setStatus('') }}><Icon name="photo" size={16} /> Mạng xã hội</button>
-                  <button type="button" aria-pressed={print} onClick={() => { setPrint(true); setStatus('') }}><Icon name="print" size={16} /> In ảnh</button>
+              <Field name="Frame size">
+                <div className="frame-mode choices" role="group" aria-label="Frame size type">
+                  <button type="button" aria-pressed={!print} onClick={() => { setPrint(false); setStatus('') }}><Icon name="photo" size={16} /> Social media</button>
+                  <button type="button" aria-pressed={print} onClick={() => { setPrint(true); setStatus('') }}><Icon name="print" size={16} /> Print</button>
                 </div>
                 {print ? <div className="print-picker">
                   <div className="print-heading">
-                    <span>Khổ in tiêu chuẩn</span>
-                    <div className="unit-switch choices" role="group" aria-label="Đơn vị khổ in">
+                    <span>Standard print sizes</span>
+                    <div className="unit-switch choices" role="group" aria-label="Print units">
                       {(['cm', 'in'] as const).map(unit => <button key={unit} type="button" aria-pressed={printUnit === unit} onClick={() => { setPrintUnit(unit); setStatus('') }}>{unit.toUpperCase()}</button>)}
                     </div>
                   </div>
-                  <div className="print-sizes choices" role="group" aria-label="Khổ in">
+                  <div className="print-sizes choices" role="group" aria-label="Print size">
                     {printSizes[printUnit].map((item, i) => <button key={printLabel(item)} type="button" aria-pressed={presetIndex[printUnit] === i} onClick={() => { setPresetIndex(current => ({ ...current, [printUnit]: i })); setStatus('') }}>
                       {item.name && <b>{item.name} · </b>}{printLabel(item)}
                     </button>)}
                   </div>
-                  <div className="orientation choices" role="group" aria-label="Hướng khung">
-                    <button type="button" disabled={preset.w === preset.h} aria-pressed={orientation === 'portrait' && preset.w !== preset.h} onClick={() => { setOrientation('portrait'); setStatus('') }}><span className="orientation-icon" /> Khung dọc</button>
-                    <button type="button" disabled={preset.w === preset.h} aria-pressed={orientation === 'landscape' && preset.w !== preset.h} onClick={() => { setOrientation('landscape'); setStatus('') }}><span className="orientation-icon landscape" /> Khung ngang</button>
+                  <div className="orientation choices" role="group" aria-label="Orientation">
+                    <button type="button" disabled={preset.w === preset.h} aria-pressed={orientation === 'portrait' && preset.w !== preset.h} onClick={() => { setOrientation('portrait'); setStatus('') }}><span className="orientation-icon" /> Portrait</button>
+                    <button type="button" disabled={preset.w === preset.h} aria-pressed={orientation === 'landscape' && preset.w !== preset.h} onClick={() => { setOrientation('landscape'); setStatus('') }}><span className="orientation-icon landscape" /> Landscape</button>
                   </div>
-                  {hasVideo && <p className="muted print-note">300 DPI chỉ áp dụng cho ảnh PNG. Video dùng tỷ lệ của khổ in.</p>}
-                </div> : <div className="ratios choices" role="group" aria-label="Tỷ lệ mạng xã hội">{ratios.map((item, i) => <button key={item.name} type="button" aria-pressed={ratio === i} onClick={() => { setRatio(i); setStatus('') }}>{item.name}</button>)}</div>}
+                  {hasVideo && <p className="muted print-note">300 DPI applies only to PNG images. Video uses the selected print aspect ratio.</p>}
+                </div> : <div className="ratios choices" role="group" aria-label="Social media aspect ratios">{ratios.map((item, i) => <button key={item.name} type="button" aria-pressed={ratio === i} onClick={() => { setRatio(i); setStatus('') }}>{item.name}</button>)}</div>}
               </Field>
-              <Field name="Mẫu bố cục" setting={`${cells.length} ô`}>
+              <Field name="Layout templates" setting={`${cells.length} tiles`}>
                 <div className="layouts">{layouts.map((item, i) => <button key={item.name} type="button" title={item.name} aria-label={item.name} aria-pressed={layout === i} onClick={() => {
                   setLayout(i)
                   if (selected !== null && selected >= item.cells.length) setSelected(null)
@@ -438,39 +438,39 @@ function App() {
               </Field>
             </>}
             {tab === 'style' && <>
-              <Field name="Khoảng viền" setting={`${gap}%`}><Range label="Khoảng viền" value={gap} min={0} max={7} step={.2} onChange={setGap} /></Field>
-              <Field name="Bo góc" setting={`${radius}%`}><Range label="Bo góc" value={radius} min={0} max={10} step={.2} onChange={setRadius} /></Field>
-              <Field name="Màu nền"><div className="swatches">{colors.map((hex, i) => <button key={hex} type="button" style={{ backgroundColor: hex }} aria-label={`Màu nền ${i + 1}`} aria-pressed={color === hex} onClick={() => setColor(hex)} />)}<input type="color" aria-label="Màu nền tùy chỉnh" value={color} onChange={e => setColor(e.target.value)} /></div></Field>
-              <Field name="Chú thích"><input className="caption-input" aria-label="Chú thích" placeholder="Viết một dòng chú thích…" maxLength={60} value={caption} onChange={e => setCaption(e.target.value)} /></Field>
-              {caption && <div className="caption-controls"><Range label="Cỡ chữ" value={captionSize} min={4} max={14} onChange={setCaptionSize} /><input type="color" aria-label="Màu chữ" value={captionColor} onChange={e => setCaptionColor(e.target.value)} /></div>}
+              <Field name="Spacing" setting={`${gap}%`}><Range label="Spacing" value={gap} min={0} max={7} step={.2} onChange={setGap} /></Field>
+              <Field name="Corner radius" setting={`${radius}%`}><Range label="Corner radius" value={radius} min={0} max={10} step={.2} onChange={setRadius} /></Field>
+              <Field name="Background color"><div className="swatches">{colors.map((hex, i) => <button key={hex} type="button" style={{ backgroundColor: hex }} aria-label={`Background color ${i + 1}`} aria-pressed={color === hex} onClick={() => setColor(hex)} />)}<input type="color" aria-label="Custom background color" value={color} onChange={e => setColor(e.target.value)} /></div></Field>
+              <Field name="Caption"><input className="caption-input" aria-label="Caption" placeholder="Write a caption…" maxLength={60} value={caption} onChange={e => setCaption(e.target.value)} /></Field>
+              {caption && <div className="caption-controls"><Range label="Text size" value={captionSize} min={4} max={14} onChange={setCaptionSize} /><input type="color" aria-label="Text color" value={captionColor} onChange={e => setCaptionColor(e.target.value)} /></div>}
             </>}
             {tab === 'media' && (active && selected !== null ? <>
-              <Field name={`Ô ${selected + 1}`} setting={active.kind === 'video' ? 'Video' : 'Ảnh'}><p className="filename">{active.name}</p></Field>
-              <Field name="Thu phóng" setting={`${Math.round(active.zoom * 100)}%`}><Range label="Thu phóng" value={active.zoom} min={1} max={4} step={.01} onChange={zoom => editTile(selected, { zoom })} /><p className="muted">Chọn ô rồi kéo để dịch chuyển, cuộn hoặc chụm hai ngón để thu phóng.</p></Field>
-              <Field name="Xoay, lật và đổi chỗ"><div className="media-transform">
-                <button type="button" onClick={() => editTile(selected, { rotation: (active.rotation + 90) % 360 })}>Xoay 90°</button>
-                <button type="button" aria-pressed={active.flipped} onClick={() => editTile(selected, { flipped: !active.flipped })}>Lật ngang</button>
-                <select aria-label="Đổi chỗ với ô" value="" onChange={e => swapTiles(selected, Number(e.target.value))}>
-                  <option value="" disabled>Đổi chỗ…</option>
-                  {cells.map((_, i) => i !== selected && <option key={i} value={i}>Ô {i + 1}{tiles[i] ? '' : ' · trống'}</option>)}
+              <Field name={`Tile ${selected + 1}`} setting={active.kind === 'video' ? 'Video' : 'Photo'}><p className="filename">{active.name}</p></Field>
+              <Field name="Zoom" setting={`${Math.round(active.zoom * 100)}%`}><Range label="Zoom" value={active.zoom} min={1} max={4} step={.01} onChange={zoom => editTile(selected, { zoom })} /><p className="muted">Select a tile, then drag to reposition it or scroll or pinch to zoom.</p></Field>
+              <Field name="Rotate, flip, and swap"><div className="media-transform">
+                <button type="button" onClick={() => editTile(selected, { rotation: (active.rotation + 90) % 360 })}>Rotate 90°</button>
+                <button type="button" aria-pressed={active.flipped} onClick={() => editTile(selected, { flipped: !active.flipped })}>Flip horizontally</button>
+                <select aria-label="Swap with tile" value="" onChange={e => swapTiles(selected, Number(e.target.value))}>
+                  <option value="" disabled>Swap with…</option>
+                  {cells.map((_, i) => i !== selected && <option key={i} value={i}>Tile {i + 1}{tiles[i] ? '' : ' · empty'}</option>)}
                 </select>
               </div></Field>
-              <Field name="Bộ lọc"><div className="filters">{filters.map((filter, i) => <button type="button" key={filter.name} aria-pressed={active.filter === i} onClick={() => editTile(selected, { filter: i })}>{filter.name}</button>)}</div></Field>
-              <div className="media-actions"><button type="button" onClick={() => filePicker(selected)}>Thay tệp</button><button type="button" onClick={() => { setTile(selected); setSelected(null) }}>Xóa tệp</button></div>
-            </> : <div className="media-empty"><Icon name="media" size={26} /><p>Chọn một ô có ảnh hoặc video để chỉnh sửa.</p></div>)}
+              <Field name="Filters"><div className="filters">{filters.map((filter, i) => <button type="button" key={filter.name} aria-pressed={active.filter === i} onClick={() => editTile(selected, { filter: i })}>{filter.name}</button>)}</div></Field>
+              <div className="media-actions"><button type="button" onClick={() => filePicker(selected)}>Replace file</button><button type="button" onClick={() => { setTile(selected); setSelected(null) }}>Remove file</button></div>
+            </> : <div className="media-empty"><Icon name="media" size={26} /><p>Select a tile with a photo or video to edit it.</p></div>)}
           </div>
-          <div className="editor-foot"><span>ĐẦU RA</span><strong>{hasVideo ? 'Video · MP4 / WebM' : 'Ảnh · PNG'}{print && ` · ${dimensions}${hasVideo ? '' : ` · ${PRINT_DPI} DPI`}`}</strong></div>
+          <div className="editor-foot"><span>OUTPUT</span><strong>{hasVideo ? 'Video · MP4 / WebM' : 'Image · PNG'}{print && ` · ${dimensions}${hasVideo ? '' : ` · ${PRINT_DPI} DPI`}`}</strong></div>
         </section>
       </div>
-      <footer><span>COLLAGE STUDIO <span className="footer-dot">·</span> XƯỞNG GHÉP ẢNH &amp; VIDEO</span><a href="https://app.devin.ai/sessions/b69756d9fbb44613ad7db76967c9297a" target="_blank" rel="noreferrer">Yêu cầu thay đổi <Icon name="arrow" size={13} /></a></footer>
+      <footer><span>COLLAGE STUDIO <span className="footer-dot">·</span> PHOTO &amp; VIDEO COLLAGE EDITOR</span><a href="https://app.devin.ai/sessions/b69756d9fbb44613ad7db76967c9297a" target="_blank" rel="noreferrer">Request changes <Icon name="arrow" size={13} /></a></footer>
       <input hidden type="file" ref={singleInput} accept="image/*,video/*" onChange={e => { void importFiles(Array.from(e.target.files ?? []), false); e.target.value = '' }} />
       <input hidden type="file" ref={batchInput} accept="image/*,video/*" multiple onChange={e => { void importFiles(Array.from(e.target.files ?? []), true); e.target.value = '' }} />
       <dialog ref={demoDialog} aria-labelledby="demo-dialog-title">
-        <h2 id="demo-dialog-title">Thay collage hiện tại?</h2>
-        <p>Mở mẫu sẽ thay các tệp và chỉnh sửa trong ô của bạn.</p>
+        <h2 id="demo-dialog-title">Replace the current collage?</h2>
+        <p>Opening a sample will replace your files and tile edits.</p>
         <div className="dialog-actions">
-          <button type="button" onClick={() => demoDialog.current?.close()} autoFocus>Giữ collage</button>
-          <button type="button" onClick={() => { demoDialog.current?.close(); demo(pendingDemo.current) }}>Mở mẫu</button>
+          <button type="button" onClick={() => demoDialog.current?.close()} autoFocus>Keep collage</button>
+          <button type="button" onClick={() => { demoDialog.current?.close(); demo(pendingDemo.current) }}>Open sample</button>
         </div>
       </dialog>
     </main>

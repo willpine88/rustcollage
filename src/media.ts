@@ -44,7 +44,7 @@ export function loadMedia(media: MediaElement, url: string, name: string, signal
       media.removeEventListener('error', onError)
       signal.removeEventListener('abort', onAbort)
     }
-    function onError() { clear(); reject(new Error('Không thể đọc tệp: ' + name)) }
+    function onError() { clear(); reject(new Error('Could not read file: ' + name)) }
     function onAbort() { clear(); reject(signal.reason) }
     function onReady() {
       if (!mediaSize(media).w || !mediaSize(media).h
@@ -76,7 +76,7 @@ export async function validateMedia(kind: MediaKind, url: string, name: string) 
     await loadMedia(probe, url, name, signal)
     if (probe instanceof HTMLImageElement) await abortable(probe.decode(), signal)
   } catch {
-    throw new Error('Không thể đọc tệp: ' + name)
+    throw new Error('Could not read file: ' + name)
   } finally {
     releaseMedia(probe)
   }

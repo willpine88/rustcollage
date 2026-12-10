@@ -20,7 +20,7 @@ describe('media validation', () => {
     const originals = { Image: globalThis.Image, HTMLImageElement: globalThis.HTMLImageElement, HTMLVideoElement: globalThis.HTMLVideoElement }
     Object.assign(globalThis, { Image: Probe, HTMLImageElement: Probe, HTMLVideoElement: class {} })
     try {
-      await expect(validateMedia('image', 'blob:probe', 'broken.jpg')).rejects.toThrow('Không thể đọc tệp: broken.jpg')
+      await expect(validateMedia('image', 'blob:probe', 'broken.jpg')).rejects.toThrow('Could not read file: broken.jpg')
     } finally {
       Object.assign(globalThis, originals)
     }

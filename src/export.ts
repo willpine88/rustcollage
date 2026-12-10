@@ -6,12 +6,12 @@ import type { MediaKind } from './media'
 import { withPrintDensity } from './print'
 
 export const filters = [
-  { name: 'Gốc', value: 'none' },
-  { name: 'Đen trắng', value: 'grayscale(1)' },
-  { name: 'Hoài cổ', value: 'sepia(.8)' },
-  { name: 'Ấm', value: 'sepia(.32) saturate(1.35)' },
-  { name: 'Lạnh', value: 'hue-rotate(16deg) saturate(.8)' },
-  { name: 'Rực rỡ', value: 'saturate(1.65) contrast(1.1)' },
+  { name: 'Original', value: 'none' },
+  { name: 'Black & white', value: 'grayscale(1)' },
+  { name: 'Sepia', value: 'sepia(.8)' },
+  { name: 'Warm', value: 'sepia(.32) saturate(1.35)' },
+  { name: 'Cool', value: 'hue-rotate(16deg) saturate(.8)' },
+  { name: 'Vivid', value: 'saturate(1.65) contrast(1.1)' },
 ]
 
 export type Tile = { kind: MediaKind; url: string; name: string; zoom: number; x: number; y: number; filter: number; rotation: number; flipped: boolean }
@@ -85,7 +85,7 @@ async function startClips(videos: HTMLVideoElement[], signal: AbortSignal) {
       signal.removeEventListener('abort', abort)
     }
     function ready() { clear(); resolve() }
-    function failed() { clear(); reject(new Error('Không thể tua video để xuất.')) }
+    function failed() { clear(); reject(new Error('Could not seek the video for export.')) }
     function abort() { clear(); reject(signal.reason) }
     if (signal.aborted) { abort(); return }
     video.addEventListener('seeked', ready)
@@ -110,7 +110,7 @@ export async function exportCollage(design: Design, progress: (value: number) =>
     canvas.width = w
     canvas.height = h
     const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('Trình duyệt không hỗ trợ canvas.')
+    if (!ctx) throw new Error('This browser does not support canvas.')
     return { canvas, ctx }
   }
   const output = createCanvas()
@@ -165,17 +165,17 @@ export async function exportCollage(design: Design, progress: (value: number) =>
     draw()
     if (!clips.length) {
       const blob = await abortable(new Promise<Blob | null>(resolve => output.canvas.toBlob(resolve, 'image/png')), signal)
-      if (!blob) throw new Error('Không tạo được ảnh PNG.')
+      if (!blob) throw new Error('Could not create a PNG image.')
       return { blob: design.print ? await abortable(withPrintDensity(blob), signal) : blob, extension: 'png' }
     }
-    if (!output.canvas.captureStream || !window.MediaRecorder) throw new Error('Hãy dùng trình duyệt mới hơn để xuất video.')
+    if (!output.canvas.captureStream || !window.MediaRecorder) throw new Error('Use a newer browser to export video.')
 
     const duration = Math.min(30, Math.max(...clips.map(({ video }) => video.duration)))
     if (resume) await abortable(resume, AbortSignal.any([signal, AbortSignal.timeout(1500)])).catch(() => signal.throwIfAborted())
     const mix = audio?.state === 'running' ? await audioTracks(audio, clips, signal) : undefined
     audioStream = mix?.stream
     const format = selectVideoFormat(type => MediaRecorder.isTypeSupported(type), Boolean(mix))
-    if (!format) throw new Error('Trình duyệt không hỗ trợ định dạng video xuất.')
+    if (!format) throw new Error('This browser does not support a compatible video export format.')
     stream = output.canvas.captureStream(30)
     audioStream?.getAudioTracks().forEach(track => stream!.addTrack(track))
     const activeRecorder = new MediaRecorder(stream, { mimeType: format.mimeType, videoBitsPerSecond: 5_000_000 })
@@ -183,7 +183,7 @@ export async function exportCollage(design: Design, progress: (value: number) =>
     const chunks: Blob[] = []
     const finished = new Promise<Blob>((resolve, reject) => {
       activeRecorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
-      activeRecorder.onerror = () => reject(new Error('Không thể ghi video trên trình duyệt này.'))
+      activeRecorder.onerror = () => reject(new Error('Could not record video in this browser.'))
       activeRecorder.onstop = () => resolve(new Blob(chunks, { type: format.mimeType }))
     })
     void finished.catch(() => {})
@@ -206,15 +206,15 @@ export async function exportCollage(design: Design, progress: (value: number) =>
       }
       frame = requestAnimationFrame(tick)
     })
-    await abortable(Promise.race([rendering, finished.then(() => { throw new Error('Quá trình ghi video đã dừng.') })]), signal)
+    await abortable(Promise.race([rendering, finished.then(() => { throw new Error('Video recording stopped unexpectedly.') })]), signal)
     activeRecorder.stop()
     const blob = await abortable(finished, AbortSignal.any([signal, AbortSignal.timeout(8000)]))
-    if (!blob.size) throw new Error('Video xuất ra không có dữ liệu.')
+    if (!blob.size) throw new Error('The exported video is empty.')
     return { blob, extension: format.extension }
   } catch (error) {
     if (cancel.aborted) throw cancel.reason
     if (deadline.aborted || (error instanceof DOMException && error.name === 'TimeoutError')) {
-      throw new Error('Xuất tệp quá thời gian. Hãy thử lại hoặc dùng video ngắn hơn.')
+      throw new Error('Export timed out. Try again or use a shorter video.')
     }
     throw error
   } finally {

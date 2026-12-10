@@ -4,9 +4,9 @@ import { layoutCaption } from './caption'
 const measure = (text: string, size: number) => [...text].length * size
 
 describe('caption layout', () => {
-  it('wraps a Vietnamese caption at spaces without stretching any glyphs', () => {
-    const out = layoutCaption('Một ngày đẹp ở Việt Nam', 10, 85, measure)
-    expect(out.lines).toEqual(['Một ngày', 'đẹp ở', 'Việt Nam'])
+  it('wraps a caption at spaces without stretching any glyphs', () => {
+    const out = layoutCaption('One fine day at the park', 10, 85, measure)
+    expect(out.lines).toEqual(['One fine', 'day at', 'the park'])
     expect(out.size).toBe(10)
   })
 

@@ -1,27 +1,25 @@
 # Collage Studio
 
-Collage Studio is a photo and video collage editor for the web and Windows. Start with **Sample photos** or **Sample videos**, or create a collage from your own files. Editing and export run on your device: the app does not upload your media or require an account.
-
-Despite the repository name, **Collage Studio is not written in Rust**. The web app uses TypeScript, React, and Vite. The Windows app runs the same editor in Electron and is packaged with electron-builder.
+Collage Studio is a photo and video collage editor for the web and Windows. Start with **Sample photos** or **Sample videos**, or use your own files. Editing and export run on your device: the app does not upload media or require an account.
 
 ## Features
 
-- **Layouts and aspect ratios:** Choose from 12 grid and asymmetric templates with 2 to 9 tiles. Social ratios include 1:1, 4:5, 9:16, and 16:9.
-- **Print sizes:** Choose standard photo sizes in centimeters or inches, including 10 x 15 cm, A4, and 4 x 6 in. Set portrait or landscape for non-square sizes. The editor shows the output dimensions, and print PNGs include 300 DPI metadata.
-- **Photo and video tiles:** Add one file at a time or use **Add files** to fill multiple tiles. Drag and zoom to crop, rotate, flip horizontally, swap tiles, or apply filters. Preview video with playback and mute controls.
-- **Design controls:** Adjust spacing, corner radius, and background color, and add a caption with its own size and color.
-- **Export:** Download a PNG for a photo-only collage or MP4/WebM when the collage contains video, depending on codec support.
+- **Layouts and aspect ratios:** Choose from 12 templates with 2 to 9 tiles, and four social ratios: 1:1, 4:5, 9:16, and 16:9.
+- **Print sizes:** Choose **Layout → Print** for standard sizes in centimeters or inches, such as 10 × 15 cm, A4, or 4 × 6 in. Select portrait or landscape for non-square sizes. Print PNGs include 300 DPI metadata.
+- **Photo and video tiles:** Pick an empty tile or use **Add files** to fill multiple tiles. Select a filled tile to crop, zoom, rotate, flip, swap, or apply a filter. Preview video with playback and mute controls.
+- **Design and export:** Adjust spacing, corner radius, background color, or the caption under **Design**. **Export collage** downloads a PNG for photos or an MP4/WebM for video, depending on codec support.
 
 ## Getting started
 
-Use Node.js 24 LTS with npm. Node.js 22.12 or later in the Node.js 22 line also works. Although Vite accepts Node.js 20.19, the current Electron and Vitest dependencies require a newer Node.js version for the full project.
+Install Node.js 24 LTS (22.12 or later in the Node.js 22 line also works) and stable Rust:
 
 ```sh
+rustup target add wasm32-unknown-unknown
 npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite. To run the tests and preview a production build:
+Open the URL printed by Vite. Restart the dev server after changing Rust source. To run the Rust tests and preview a production build:
 
 ```sh
 npm test
@@ -29,17 +27,15 @@ npm run build
 npm start
 ```
 
-The production preview runs at <http://localhost:4173>. For web deployment, publish the generated `dist/` directory at the root of a static host. No backend is required.
+The production preview runs at <http://localhost:4173>. For web deployment, publish `dist/` at the root of a static host. No backend is required.
 
 ## Windows desktop build
-
-After installing dependencies, run:
 
 ```sh
 npm run build:windows
 ```
 
-The build creates `release/Collage-Studio-1.0.0-x64.exe`. Double-click the portable executable on Windows x64 to launch it. No installation, local server, or internet connection is required to edit or export. The executable is unsigned, so Microsoft Defender SmartScreen may warn on first launch. Cross-building on Linux requires Wine.
+Run the portable `release/Collage-Studio-1.0.0-x64.exe` directly on Windows x64. It does not require an installer, local server, or internet connection to edit or export. It is unsigned, so Microsoft Defender SmartScreen may warn on first launch.
 
 For a Linux desktop smoke test, run `npm run build:desktop:linux` and launch `./release/linux-unpacked/collage-studio`.
 
@@ -47,21 +43,20 @@ For a Linux desktop smoke test, run `npm run build:desktop:linux` and launch `./
 
 | Path | Purpose |
 | --- | --- |
-| `src/main.tsx`, `src/style.css` | Responsive editor, preview, and editing controls |
-| `src/geometry.ts`, `src/caption.ts` | Shared layout, crop calculations, and caption rendering |
-| `src/media.ts`, `src/export.ts`, `src/print.ts` | Media validation, canvas export, and print sizing and metadata |
-| `src/*.test.ts` | Vitest suites for geometry, captions, media validation, export, and print sizing |
+| `src/app.rs`, `src/style.css` | Yew editor state and views, and existing styles |
+| `src/geometry.rs`, `src/policy.rs`, `src/print.rs` | Layout, crops, media and caption rules, print sizing and metadata, and Rust unit tests |
+| `src/browser.rs`, `src/browser.js` | Rust/WASM compositing and export, with JavaScript glue for browser APIs |
 | `public/` | Bundled samples, icons, and web manifest |
 | `electron/main.cjs` | Electron window and local app protocol |
-| `package.json` | Scripts and electron-builder configuration |
+| `Cargo.toml`, `package.json` | Rust dependencies, build scripts, and Electron packaging |
 
 ## Architecture and compatibility
 
-- The editor holds project state in memory and uses object URLs for imported files. Reloading or closing the editor clears the current project. The web build includes a manifest but no service worker.
-- The preview and Canvas 2D export share layout and caption logic. Social PNGs have a long edge of up to 2160 pixels; videos have a long edge of up to 1080 pixels. Video can use a print aspect ratio, but 300 DPI applies only to print PNGs.
-- Video export uses `canvas.captureStream()` and `MediaRecorder`. It runs for the length of the longest clip, up to 30 seconds. Shorter clips loop, and supported audio tracks are mixed. Keep the window or tab in the foreground while recording. You can cancel an export in progress.
-- Use a recent version of Chrome or Edge for the web editor. Import and export support depend on the browser and operating system, and can differ in Safari and Firefox. MP4 export prefers H.264 and, when exporting audio, AAC. If the recorder cannot create the required MP4 format, the app tries WebM instead. If neither format is supported, video export is unavailable.
-- Electron loads the same Vite build through a local application protocol. It does not start a web server or expose Node.js to the editor.
+- The editor keeps project state in memory and uses object URLs for imported files. Reloading or closing clears the project. The web build includes a manifest but no service worker.
+- Preview and Canvas 2D export share layout and caption logic. Social PNGs have a long edge of up to 2160 pixels; videos, up to 1080 pixels. Video can use a print aspect ratio, but 300 DPI applies only to print PNGs.
+- Video export records the canvas for the length of the longest clip, up to 30 seconds. Shorter clips loop, and supported audio tracks are mixed. Keep the app in the foreground while recording. An export in progress can be canceled.
+- Use a recent version of Chrome or Edge. Codec support varies by browser and operating system. Video export prefers H.264 and, when exporting audio, AAC in MP4, falling back to WebM if supported.
+- Electron loads the same Vite build through a local application protocol without starting a web server or exposing Node.js to the editor.
 
 ## Demo media
 

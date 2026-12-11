@@ -2,11 +2,12 @@ use crate::geometry::{Rect, cell_rect, cover_fit, export_size, js_round, quarter
 use crate::policy::{MediaKind, js_whitespace, layout_caption, video_format};
 use crate::print::with_print_density;
 use js_sys::{Array, Promise, Uint8Array};
+use std::rc::Rc;
 use wasm_bindgen::{JsCast, prelude::*};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
     AbortSignal, Blob, BlobPropertyBag, CanvasRenderingContext2d, HtmlCanvasElement, HtmlElement,
-    HtmlImageElement, HtmlVideoElement, MediaRecorder,
+    HtmlImageElement, HtmlVideoElement, MediaRecorder, Url,
 };
 
 #[wasm_bindgen(module = "/src/browser.js")]
@@ -56,7 +57,7 @@ pub const FILTERS: [(&str, &str); 6] = [
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tile {
     pub kind: MediaKind,
-    pub url: String,
+    pub url: Rc<MediaUrl>,
     pub name: String,
     pub zoom: f64,
     pub pan: (f64, f64),
@@ -69,13 +70,34 @@ impl Tile {
     pub fn new(kind: MediaKind, url: String, name: String) -> Self {
         Self {
             kind,
-            url,
+            url: Rc::new(MediaUrl(url)),
             name,
             zoom: 1.,
             pan: (0., 0.),
             filter: 0,
             rotation: 0,
             flipped: false,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub struct MediaUrl(String);
+
+impl MediaUrl {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn is_blob(&self) -> bool {
+        self.0.starts_with("blob:")
+    }
+}
+
+impl Drop for MediaUrl {
+    fn drop(&mut self) {
+        if self.is_blob() {
+            let _ = Url::revoke_object_url(&self.0);
         }
     }
 }
@@ -112,7 +134,10 @@ fn is_timeout(error: &JsValue) -> bool {
         == Some("TimeoutError")
 }
 
-struct Media(HtmlElement);
+struct Media {
+    node: HtmlElement,
+    url: Rc<MediaUrl>,
+}
 
 struct AudioMix(JsValue);
 
@@ -123,26 +148,35 @@ impl Drop for AudioMix {
 }
 
 impl Media {
-    fn new(kind: MediaKind) -> Result<Self, JsValue> {
-        if kind == MediaKind::Image {
-            return Ok(Self(HtmlImageElement::new()?.unchecked_into()));
-        }
-        let video: HtmlVideoElement = document().create_element("video")?.unchecked_into();
-        video.set_preload("auto");
-        video.set_muted(true);
-        video.set_attribute("playsinline", "")?;
-        Ok(Self(video.unchecked_into()))
+    fn new(tile: &Tile) -> Result<Self, JsValue> {
+        let node = if tile.kind == MediaKind::Image {
+            HtmlImageElement::new()?.unchecked_into()
+        } else {
+            let video: HtmlVideoElement = document().create_element("video")?.unchecked_into();
+            video.set_preload("auto");
+            video.set_muted(true);
+            video.set_attribute("playsinline", "")?;
+            video.unchecked_into()
+        };
+        Ok(Self {
+            node,
+            url: Rc::clone(&tile.url),
+        })
+    }
+
+    fn ready(&self, name: &str, signal: &AbortSignal) -> Promise {
+        media_ready(&self.node, self.url.as_str(), name, signal)
     }
 
     fn video(&self) -> Option<&HtmlVideoElement> {
-        self.0.dyn_ref()
+        self.node.dyn_ref()
     }
 
     fn size(&self) -> (f64, f64) {
         if let Some(video) = self.video() {
             (video.video_width().into(), video.video_height().into())
         } else {
-            let image: &HtmlImageElement = self.0.unchecked_ref();
+            let image: &HtmlImageElement = self.node.unchecked_ref();
             (image.natural_width().into(), image.natural_height().into())
         }
     }
@@ -150,28 +184,33 @@ impl Media {
 
 impl Drop for Media {
     fn drop(&mut self) {
-        if let Some(video) = self.video() {
-            let _ = video.pause();
-        }
-        let _ = self.0.remove_attribute("src");
-        if let Some(video) = self.video() {
-            video.load();
-        }
+        release_media(&self.node);
+    }
+}
+
+pub fn release_media(node: &HtmlElement) {
+    let video = node.dyn_ref::<HtmlVideoElement>();
+    if let Some(video) = video {
+        let _ = video.pause();
+    }
+    let _ = node.remove_attribute("src");
+    if let Some(video) = video {
+        video.load();
     }
 }
 
 pub async fn validate_media(tile: &Tile) -> bool {
-    let Ok(probe) = Media::new(tile.kind) else {
+    let Ok(probe) = Media::new(tile) else {
         return false;
     };
     let signal = timeout(12000);
-    if JsFuture::from(media_ready(&probe.0, &tile.url, &tile.name, &signal))
+    if JsFuture::from(probe.ready(&tile.name, &signal))
         .await
         .is_err()
     {
         return false;
     }
-    if let Some(image) = probe.0.dyn_ref::<HtmlImageElement>() {
+    if let Some(image) = probe.node.dyn_ref::<HtmlImageElement>() {
         return JsFuture::from(abortable(image.decode(), &signal))
             .await
             .is_ok();
@@ -293,7 +332,7 @@ fn draw_tile(
             ctx.draw_image_with_html_video_element_and_dw_and_dh(video, -dw / 2., -dh / 2., dw, dh)
         } else {
             ctx.draw_image_with_html_image_element_and_dw_and_dh(
-                source.0.unchecked_ref(),
+                source.node.unchecked_ref(),
                 -dw / 2.,
                 -dh / 2.,
                 dw,
@@ -344,7 +383,7 @@ async fn export_inner(
     let media: Vec<_> = design
         .tiles
         .iter()
-        .map(|tile| tile.as_ref().map(|tile| Media::new(tile.kind)).transpose())
+        .map(|tile| tile.as_ref().map(Media::new).transpose())
         .collect::<Result<_, _>>()?;
     let videos: Array = media
         .iter()
@@ -384,9 +423,7 @@ async fn export_inner(
         .zip(&design.tiles)
         .filter_map(|(source, tile)| {
             let (source, tile) = (source.as_ref()?, tile.as_ref()?);
-            Some(JsValue::from(media_ready(
-                &source.0, &tile.url, &tile.name, &signal,
-            )))
+            Some(JsValue::from(source.ready(&tile.name, &signal)))
         })
         .collect();
     JsFuture::from(Promise::all(&ready)).await?;

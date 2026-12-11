@@ -1,5 +1,5 @@
 use crate::{
-    browser::{self, Design, FILTERS, Tile},
+    browser::{self, Design, FILTERS, MediaUrl, Tile},
     geometry::{
         self, LAYOUT_NAMES, RATIOS, Rect, cell_rect, clamp_pan, cover_fit, js_round, quarter_turn,
     },
@@ -7,6 +7,7 @@ use crate::{
     print::{PRESETS, PRINT_DPI, print_pixels},
 };
 use js_sys::{Array, Date};
+use std::rc::Rc;
 use wasm_bindgen::{JsCast, closure::Closure};
 use wasm_bindgen_futures::spawn_local;
 use web_sys::{
@@ -151,6 +152,7 @@ pub struct App {
     caption_top: f64,
     size: (f64, f64),
     previews: Vec<PreviewCell>,
+    blob_previews: Vec<(HtmlElement, Rc<MediaUrl>)>,
     target: usize,
     observer: Option<BoardObserver>,
     board: NodeRef,
@@ -207,12 +209,6 @@ impl App {
     }
 
     fn set_tile(&mut self, i: usize, value: Option<Tile>) {
-        if let Some(old) = self.tiles[i].take()
-            && old.url.starts_with("blob:")
-            && value.as_ref().is_none_or(|tile| tile.url != old.url)
-        {
-            let _ = Url::revoke_object_url(&old.url);
-        }
         self.tiles[i] = value;
         self.edited = true;
     }
@@ -262,7 +258,7 @@ impl App {
 
     fn source(&self, i: usize, tile: &Tile) -> Option<(f64, f64)> {
         let (url, size) = self.previews[i].source.as_ref()?;
-        (url == &tile.url && size.0 != 0. && size.1 != 0.).then_some(
+        (url == tile.url.as_str() && size.0 != 0. && size.1 != 0.).then_some(
             if quarter_turn(tile.rotation.into()) {
                 (size.1, size.0)
             } else {
@@ -361,7 +357,6 @@ impl App {
                         used.push((slots[used.len()], tile));
                         continue;
                     }
-                    let _ = Url::revoke_object_url(&tile.url);
                 }
                 errors.push(format!("Could not read file: {name}"));
             }
@@ -444,14 +439,40 @@ impl App {
         true
     }
 
+    fn preview_element(i: usize) -> Option<HtmlElement> {
+        browser::document()
+            .get_element_by_id(&format!("tile-media-{i}"))
+            .and_then(|node| node.dyn_into().ok())
+    }
+
+    fn sync_blob_previews(&mut self) {
+        for (node, _) in &self.blob_previews {
+            if !node.is_connected() {
+                browser::release_media(node);
+            }
+        }
+        self.blob_previews = self
+            .visible()
+            .iter()
+            .enumerate()
+            .filter_map(|(i, tile)| {
+                let url = &tile.as_ref()?.url;
+                if url.is_blob() {
+                    Some((Self::preview_element(i)?, Rc::clone(url)))
+                } else {
+                    None
+                }
+            })
+            .collect();
+    }
+
     fn playback(&self) {
         for (i, tile) in self.visible().iter().enumerate() {
             if tile.as_ref().is_none_or(|t| t.kind != MediaKind::Video) {
                 continue;
             }
-            let Some(video) = browser::document()
-                .get_element_by_id(&format!("tile-video-{i}"))
-                .and_then(|node| node.dyn_into::<HtmlVideoElement>().ok())
+            let Some(video) =
+                Self::preview_element(i).and_then(|node| node.dyn_into::<HtmlVideoElement>().ok())
             else {
                 continue;
             };
@@ -505,6 +526,7 @@ impl Component for App {
             caption_top: f64::INFINITY,
             size: (0., 0.),
             previews: (0..9).map(|_| PreviewCell::default()).collect(),
+            blob_previews: Vec::new(),
             target: 0,
             observer: None,
             board: NodeRef::default(),
@@ -712,6 +734,7 @@ impl Component for App {
     }
 
     fn rendered(&mut self, ctx: &Context<Self>, first: bool) {
+        self.sync_blob_previews();
         if first && let Some(board) = self.board.cast::<HtmlElement>() {
             let link = ctx.link().clone();
             let callback = Closure::new(move |entries: Array| {
@@ -747,10 +770,8 @@ impl Component for App {
         if let Some((observer, _)) = &self.observer {
             observer.disconnect();
         }
-        for tile in self.tiles.iter().flatten() {
-            if tile.url.starts_with("blob:") {
-                let _ = Url::revoke_object_url(&tile.url);
-            }
+        for (node, _) in &self.blob_previews {
+            browser::release_media(node);
         }
     }
 
@@ -845,7 +866,8 @@ impl App {
                 fit.x + fit.w / 2., fit.y + fit.h / 2., if tile.flipped { -1 } else { 1 }, tile.rotation, FILTERS[tile.filter].1)
         }).unwrap_or_else(|| "opacity:0".into());
         let label = format!("Tile {}: {}", i + 1, tile.name);
-        let url = tile.url.clone();
+        let url = tile.url.as_str().to_owned();
+        let id = format!("tile-media-{i}");
         let loaded_url = url.clone();
         let failed_url = url.clone();
         let onerror = ctx
@@ -853,13 +875,13 @@ impl App {
             .callback(move |_: Event| Msg::Failed(i, failed_url.clone()));
         let is_video = tile.kind == MediaKind::Video;
         let media = if is_video {
-            html! { <video key={url.clone()} id={format!("tile-video-{i}")} src={url.clone()} style={crop} muted={self.muted} loop={true} playsinline={true}
+            html! { <video key={url.clone()} {id} src={url.clone()} style={crop} muted={self.muted} loop={true} playsinline={true}
             onloadedmetadata={ctx.link().callback(move |e: Event| {
                 let video: HtmlVideoElement = e.target_unchecked_into();
                 Msg::Loaded(i, loaded_url.clone(), (video.video_width().into(), video.video_height().into()))
             })} {onerror}/> }
         } else {
-            html! { <img key={url.clone()} src={url} style={crop} alt="" draggable="false"
+            html! { <img key={url.clone()} {id} src={url} style={crop} alt="" draggable="false"
             onload={ctx.link().callback(move |e: Event| {
                 let image: HtmlImageElement = e.target_unchecked_into();
                 Msg::Loaded(i, loaded_url.clone(), (image.natural_width().into(), image.natural_height().into()))
@@ -885,7 +907,7 @@ impl App {
             })}>
             {media}
             if is_video && bounds.y + 31. < self.caption_top { <span class="video-tag">{icon("video", 13)}{" VIDEO"}</span> }
-            if self.previews[i].bad_url.as_ref() == Some(&tile.url) { <span class="bad-media">{"Can't read this file"}</span> }
+            if self.previews[i].bad_url.as_deref() == Some(tile.url.as_str()) { <span class="bad-media">{"Can't read this file"}</span> }
         </div> }
     }
 

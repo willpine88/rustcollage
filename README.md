@@ -31,13 +31,25 @@ The production preview runs at <http://localhost:4173>. For web deployment, publ
 
 ## Windows desktop build
 
+Install the Microsoft C++ Build Tools with the Windows SDK, and add Rust's Windows x64 target:
+
 ```sh
+rustup target add x86_64-pc-windows-msvc
 npm run build:windows
 ```
 
-Run the portable `release/Collage-Studio-1.0.0-x64.exe` directly on Windows x64. It does not require an installer, local server, or internet connection to edit or export. It is unsigned, so Microsoft Defender SmartScreen may warn on first launch.
+Run the portable `release/Collage-Studio-1.0.0-x64.exe` directly on Windows x64 with the Microsoft Edge WebView2 Runtime installed. The Tauri executable embeds the editor and bundled media; it does not need an installer, local server, or internet connection to edit or export. It is unsigned, so Microsoft Defender SmartScreen may warn on first launch. Desktop exports are saved in Downloads.
 
-For a Linux desktop smoke test, run `npm run build:desktop:linux` and launch `./release/linux-unpacked/collage-studio`.
+To cross-build from Linux, install Clang/LLVM (including `lld-link` and `llvm-rc`) and `cargo install cargo-xwin --locked` in place of the Microsoft build tools. Add the same Rust target and run the same npm command. The first cross-build downloads the Windows SDK and CRT.
+
+## Linux desktop build
+
+Install the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux) and the GStreamer H.264/AAC codecs for WebKitGTK (on Ubuntu, `gstreamer1.0-libav`). Then run:
+
+```sh
+npm run build:desktop:linux
+./target/desktop/release/collage-studio
+```
 
 ## Project structure
 
@@ -47,8 +59,8 @@ For a Linux desktop smoke test, run `npm run build:desktop:linux` and launch `./
 | `src/geometry.rs`, `src/policy.rs`, `src/print.rs` | Layout, crops, media and caption rules, print sizing and metadata, and Rust unit tests |
 | `src/browser.rs`, `src/browser.js` | Rust/WASM compositing and export, with JavaScript glue for browser APIs |
 | `public/` | Bundled samples, icons, and web manifest |
-| `electron/main.cjs` | Electron window and local app protocol |
-| `Cargo.toml`, `package.json` | Rust dependencies, build scripts, and Electron packaging |
+| `src-tauri/` | Rust desktop window, embedded assets, and Downloads integration |
+| `Cargo.toml`, `package.json` | Rust and npm dependencies and build scripts |
 
 ## Architecture and compatibility
 
@@ -56,7 +68,7 @@ For a Linux desktop smoke test, run `npm run build:desktop:linux` and launch `./
 - Preview and Canvas 2D export share layout and caption logic. Social PNGs have a long edge of up to 2160 pixels; videos, up to 1080 pixels. Video can use a print aspect ratio, but 300 DPI applies only to print PNGs.
 - Video export records the canvas for the length of the longest clip, up to 30 seconds. Shorter clips loop, and supported audio tracks are mixed. Keep the app in the foreground while recording. An export in progress can be canceled.
 - Use a recent version of Chrome or Edge. Codec support varies by browser and operating system. Video export prefers H.264 and, when exporting audio, AAC in MP4, falling back to WebM if supported.
-- Electron loads the same Vite build through a local application protocol without starting a web server or exposing Node.js to the editor.
+- Tauri loads the same Vite build from embedded assets through the system webview, with no local web server. Desktop video support depends on the webview and installed codecs.
 
 ## Demo media
 

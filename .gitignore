@@ -4,3 +4,5 @@ release/
 *.local
 /pkg/
 /target/
+/src-tauri/target/
+/src-tauri/gen/

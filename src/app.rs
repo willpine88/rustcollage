@@ -9,7 +9,7 @@ use crate::{
 use js_sys::{Array, Date};
 use std::rc::Rc;
 use wasm_bindgen::{JsCast, closure::Closure};
-use wasm_bindgen_futures::spawn_local;
+use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{
     AbortController, File, HtmlAnchorElement, HtmlCanvasElement, HtmlDialogElement, HtmlElement,
     HtmlImageElement, HtmlInputElement, HtmlSelectElement, HtmlVideoElement, ResizeObserver,
@@ -162,6 +162,11 @@ pub struct App {
     dialog: NodeRef,
 }
 
+#[derive(Properties, PartialEq)]
+pub struct AppProps {
+    pub desktop_sample_video: Option<web_sys::Blob>,
+}
+
 impl App {
     fn visible(&self) -> &[Option<Tile>] {
         &self.tiles[..self.cells.len()]
@@ -220,14 +225,16 @@ impl App {
         }
     }
 
-    fn sample(&mut self, video: bool) {
+    fn sample(&mut self, video: bool, desktop_video: Option<&web_sys::Blob>) {
         for i in 0..self.tiles.len() {
             let tile = if i >= self.cells.len() {
                 None
             } else if video && i + 1 == self.cells.len() {
                 Some(Tile::new(
                     MediaKind::Video,
-                    "/samples/motion.mp4".into(),
+                    desktop_video
+                        .and_then(|blob| Url::create_object_url_with_blob(blob).ok())
+                        .unwrap_or_else(|| "/samples/motion.mp4".into()),
                     "Moving shoreline".into(),
                 ))
             } else {
@@ -401,11 +408,18 @@ impl App {
         let link = ctx.link().clone();
         spawn_local(async move {
             let reporter = link.clone();
-            let result = browser::export(design, signal.clone(), move |value| {
-                reporter.send_message(Msg::Progress(value))
-            })
-            .await
-            .and_then(|(blob, extension)| {
+            let result: Result<_, wasm_bindgen::JsValue> = async {
+                let (blob, extension) = browser::export(design, signal.clone(), move |value| {
+                    reporter.send_message(Msg::Progress(value))
+                })
+                .await?;
+                if JsFuture::from(browser::save_desktop_export(&blob, extension))
+                    .await?
+                    .as_bool()
+                    == Some(true)
+                {
+                    return Ok(extension);
+                }
                 let url = Url::create_object_url_with_blob(&blob)?;
                 let doc = browser::document();
                 let anchor: HtmlAnchorElement = doc.create_element("a")?.unchecked_into();
@@ -424,7 +438,8 @@ impl App {
                         60000,
                     );
                 Ok(extension)
-            });
+            }
+            .await;
             let message = match result {
                 Ok("png") if print => format!("Exported PNG · {w} × {h} px · {PRINT_DPI} DPI."),
                 Ok(extension) => format!(
@@ -494,7 +509,7 @@ impl App {
 
 impl Component for App {
     type Message = Msg;
-    type Properties = ();
+    type Properties = AppProps;
 
     fn create(_: &Context<Self>) -> Self {
         Self {
@@ -704,14 +719,17 @@ impl Component for App {
                     }
                     return false;
                 }
-                self.sample(video);
+                self.sample(video, ctx.props().desktop_sample_video.as_ref());
             }
             Msg::SampleConfirm | Msg::SampleDismiss => {
                 if let Some(dialog) = self.dialog.cast::<HtmlDialogElement>() {
                     dialog.close();
                 }
                 if matches!(msg, Msg::SampleConfirm) {
-                    self.sample(self.pending_sample);
+                    self.sample(
+                        self.pending_sample,
+                        ctx.props().desktop_sample_video.as_ref(),
+                    );
                 } else {
                     return false;
                 }

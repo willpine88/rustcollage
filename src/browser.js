@@ -1,3 +1,17 @@
+import { invoke, isTauri } from '@tauri-apps/api/core'
+
+export async function saveDesktopExport(blob, extension) {
+  if (!isTauri()) return false
+  try {
+    await invoke('save_export', await blob.arrayBuffer(), {
+      headers: { 'x-collage-extension': extension },
+    })
+    return true
+  } catch (error) {
+    throw new Error(String(error))
+  }
+}
+
 export function abortable(promise, signal) {
   return new Promise((resolve, reject) => {
     const abort = () => reject(signal.reason)

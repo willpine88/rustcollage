@@ -1,0 +1,13 @@
+[package]
+name = "collage-studio"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+http-range = "0.1"
+open = "5"
+tauri = { version = "2", features = ["custom-protocol"] }

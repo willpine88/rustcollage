@@ -12,6 +12,8 @@ use web_sys::{
 
 #[wasm_bindgen(module = "/src/browser.js")]
 extern "C" {
+    #[wasm_bindgen(js_name = saveDesktopExport)]
+    pub fn save_desktop_export(blob: &Blob, extension: &str) -> Promise;
     fn abortable(promise: Promise, signal: &AbortSignal) -> Promise;
     #[wasm_bindgen(js_name = mediaReady)]
     fn media_ready(media: &HtmlElement, url: &str, name: &str, signal: &AbortSignal) -> Promise;

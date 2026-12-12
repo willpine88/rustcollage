@@ -1,5 +1,5 @@
 import { isTauri } from '@tauri-apps/api/core'
-import init, { start } from '../pkg/collage_studio.js'
+import init, { start } from '../pkg/collageforge.js'
 import './style.css'
 
 async function desktopSampleVideo() {

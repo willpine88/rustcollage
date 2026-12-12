@@ -16,10 +16,10 @@ if (status !== 0) process.exit(status ?? 1)
 
 if (windows) {
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-  const path = `release/Collage-Studio-${version}-x64.exe`
+  const path = `release/CollageForge-${version}-x64.exe`
   mkdirSync('release', { recursive: true })
-  copyFileSync(`target/${target}/release/collage-studio.exe`, path)
+  copyFileSync(`target/${target}/release/collageforge.exe`, path)
   console.log(path)
 } else {
-  console.log(`${targetDir}/release/collage-studio`)
+  console.log(`${targetDir}/release/collageforge`)
 }

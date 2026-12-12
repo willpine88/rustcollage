@@ -95,7 +95,7 @@ fn save_export(app: AppHandle, request: InvokeRequest<'_>) -> Result<(), String>
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis();
-    let path = downloads.join(format!("collage-studio-{time}.{extension}"));
+    let path = downloads.join(format!("collageforge-{time}.{extension}"));
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -114,7 +114,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![save_export])
         .setup(|app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Collage Studio")
+                .title("CollageForge")
                 .inner_size(1280.0, 900.0)
                 .on_navigation(|url| {
                     let local = (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
@@ -132,7 +132,7 @@ fn main() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("Could not run Collage Studio");
+        .expect("Could not run CollageForge");
 }
 
 #[cfg(test)]

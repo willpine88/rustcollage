@@ -328,7 +328,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "collage-studio"
+name = "collageforge"
 version = "1.0.0"
 dependencies = [
  "http-range",

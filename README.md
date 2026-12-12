@@ -1,6 +1,8 @@
-# Collage Studio
+<img src="public/logo.svg" alt="CollageForge logo" width="222" height="48">
 
-Collage Studio is a photo and video collage editor for the web and Windows. Start with **Sample photos** or **Sample videos**, or use your own files. Editing and export run on your device: the app does not upload media or require an account.
+# CollageForge
+
+[CollageForge](https://collageforge.com) is a photo and video collage editor for the web and Windows. Start with **Sample photos** or **Sample videos**, or use your own files. Editing and export run on your device: the app does not upload media or require an account.
 
 ## Features
 
@@ -38,7 +40,7 @@ rustup target add x86_64-pc-windows-msvc
 npm run build:windows
 ```
 
-Run the portable `release/Collage-Studio-1.0.0-x64.exe` directly on Windows x64 with the Microsoft Edge WebView2 Runtime installed. The Tauri executable embeds the editor and bundled media; it does not need an installer, local server, or internet connection to edit or export. It is unsigned, so Microsoft Defender SmartScreen may warn on first launch. Desktop exports are saved in Downloads.
+Run the portable `release/CollageForge-1.0.0-x64.exe` directly on Windows x64 with the Microsoft Edge WebView2 Runtime installed. The Tauri executable embeds the editor and bundled media; it does not need an installer, local server, or internet connection to edit or export. It is unsigned, so Microsoft Defender SmartScreen may warn on first launch. Desktop exports are saved in Downloads.
 
 To cross-build from Linux, install Clang/LLVM (including `lld-link` and `llvm-rc`) and `cargo install cargo-xwin --locked` in place of the Microsoft build tools. Add the same Rust target and run the same npm command. The first cross-build downloads the Windows SDK and CRT.
 
@@ -48,7 +50,7 @@ Install the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites
 
 ```sh
 npm run build:desktop:linux
-./target/desktop/release/collage-studio
+./target/desktop/release/collageforge
 ```
 
 ## Project structure

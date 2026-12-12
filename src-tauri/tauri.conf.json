@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Collage Studio",
+  "productName": "CollageForge",
   "version": "1.0.0",
-  "identifier": "studio.collage.desktop",
+  "identifier": "com.collageforge.app",
   "build": {
     "frontendDist": "../dist"
   },

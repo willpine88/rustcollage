@@ -424,7 +424,7 @@ impl App {
                 let doc = browser::document();
                 let anchor: HtmlAnchorElement = doc.create_element("a")?.unchecked_into();
                 anchor.set_href(&url);
-                anchor.set_download(&format!("collage-studio-{}.{extension}", Date::now()));
+                anchor.set_download(&format!("collageforge-{}.{extension}", Date::now()));
                 doc.body().unwrap().append_child(&anchor)?;
                 anchor.click();
                 anchor.remove();
@@ -1083,7 +1083,7 @@ impl App {
         let batch = self.batch.clone();
         html! { <>
             <header class="top"><div class="top-inner">
-                <div class="brand"><span class="brand-mark">{icon("grid", 19)}</span>{"Collage"}<span class="brand-light">{"Studio"}</span></div>
+                <img class="brand" src="/logo.svg" alt="CollageForge" />
                 <span class="privacy">{icon("shield",16)}{" Your files stay on your device"}</span>
                 <button type="button" class="export" disabled={populated == 0 || busy} onclick={link.callback(|_| Msg::Download)}>
                     {icon("download",17)}{if working { format!("Exporting {}%", js_round(self.progress * 100.)) } else { "Export collage".into() }}
@@ -1139,7 +1139,7 @@ impl App {
                         <div class="editor-foot"><span>{"OUTPUT"}</span><strong>{output}</strong></div>
                     </section>
                 </div>
-                <footer><span>{"COLLAGE STUDIO "}<span class="footer-dot">{"·"}</span>{" PHOTO & VIDEO COLLAGE EDITOR"}</span>
+                <footer><span>{"COLLAGEFORGE "}<span class="footer-dot">{"·"}</span>{" PHOTO & VIDEO COLLAGE EDITOR"}</span>
                     <a href={FEEDBACK} target="_blank" rel="noreferrer">{"Request changes "}{icon("arrow",13)}</a></footer>
                 <input hidden={true} type="file" ref={self.single.clone()} accept="image/*,video/*" onchange={add_files(ctx, false)}/>
                 <input hidden={true} type="file" ref={self.batch.clone()} accept="image/*,video/*" multiple={true} onchange={add_files(ctx, true)}/>

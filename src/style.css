@@ -24,9 +24,7 @@ button:disabled { cursor: not-allowed; }
 .top { background: var(--panel); border-bottom: 1px solid var(--line); }
 .top-inner, .workspace { max-width: 1224px; margin: auto; padding-inline: 16px; }
 .top-inner { min-height: 65px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.brand { display: flex; align-items: center; gap: 0; white-space: nowrap; font-size: 17px; font-weight: 800; letter-spacing: -.65px; }
-.brand-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; margin-right: 8px; background: var(--accent); color: white; box-shadow: 0 4px 10px #244ce831; }
-.brand-light { color: var(--muted); font-weight: 500; margin-left: .19em; }
+.brand { display: block; height: 32px; width: auto; }
 .privacy { display: none; color: var(--muted); align-items: center; gap: 7px; font-size: 13px; }
 .export { display: flex; gap: 6px; align-items: center; border: 0; border-radius: 8px; background: var(--accent); color: white; font-weight: 700; font-size: 13px; min-height: 38px; padding-inline: 11px; white-space: nowrap; }
 .export:hover:not(:disabled) { background: var(--accent-hover); }
@@ -148,8 +146,7 @@ dialog p { color: var(--muted); font-size: 14px; line-height: 1.5; }
 @media (min-width: 740px) {
   .top-inner, .workspace { padding-inline: 28px; }
   .top-inner { min-height: 70px; }
-  .brand { font-size: 21px; }
-  .brand-mark { width: 36px; height: 36px; margin-right: 9px; }
+  .brand { height: 36px; }
   .privacy { display: flex; margin-left: auto; margin-right: 13px; }
   .export { padding-inline: 15px; }
   .intro { padding-block: 33px 23px; }
